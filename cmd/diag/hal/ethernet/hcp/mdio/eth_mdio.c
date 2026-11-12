@@ -325,7 +325,8 @@ static void mdio_set_phy_speed(u8 mac_idx, u8 phy_addr, u8 reg)
  * Bit 9: Restart Copper Auto-Negotiation
  * Bit 6 & 13: Speed Selection
  */
-static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
+static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg,
+				bool copper_an)
 {
 	u32 regval;
 	u8 page = 0;
@@ -337,8 +338,11 @@ static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
 		// Full duplex (bit 8), 1000Mbps
 		regval |= (1 << 8) | (1 << 6);
 
-		// Clear auto-negotiation enable (bit 12)
-		regval &= ~(1 << 12); //Disable AN
+		if (copper_an)
+			regval |= (1 << 12);
+		else
+			// Clear auto-negotiation enable (bit 12)
+			regval &= ~(1 << 12); //Disable AN
 	} else {
 		// Full duplex (bit 8), 1000Mbps
 		regval |= (1 << 6) | (1 << 8);
@@ -360,10 +364,10 @@ static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
 }
 
 /* Apply external PHY Configuration */
-void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg)
+void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an)
 {
 	// mdio_set_phy_speed(mac_idx, phy_addr, reg);
-	mdio_phy_config_pcs(mac_idx, phy_addr, reg);
+	mdio_phy_config_pcs(mac_idx, phy_addr, reg, copper_an);
 }
 
 /* PHY software reset: Reg 0_0[15], wait until it self-clears */
@@ -706,7 +710,9 @@ int eth_init_exPhy(u8 mac_idx, u8 phyaddr, eth_test_options opt,
 		mdio_setup_copper_an(mac_idx, phyaddr, reg);
 	}
 
-	mdio_phy_config(mac_idx, phyaddr, reg);
+	mdio_phy_config(mac_idx, phyaddr, reg,
+			opt.eth_run_test_ops == EXTERNAL_PHY_RJ45_LOOPBACK ||
+			opt.eth_run_test_ops == EXTERNAL_PHY_COPPER);
 
 	if (reg == REALTEK_PHY)
 		realtek_conf(mac_idx, phyaddr);

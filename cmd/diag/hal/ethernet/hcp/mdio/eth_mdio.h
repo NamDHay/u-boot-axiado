@@ -46,7 +46,7 @@ u8 xgmii_mdio_scan_phy_address(u8 mac_idx);
 void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_select_page(u8 mac_idx, u8 phy_addr, u8 reg,
 		      u8 page);
-void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg);
+void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an);
 void mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_set_phy_an(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_setup_copper_an(u8 mac_idx, u8 phy_addr, u8 reg);
