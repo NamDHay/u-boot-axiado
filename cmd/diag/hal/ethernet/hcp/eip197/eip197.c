@@ -367,8 +367,6 @@ void eth_eip197_print_dbg(uint8_t mac_idx, uint32_t cdr_y_prep_count, uint32_t r
 
 uint16_t eth_eip197_run_traffic_test(uint8_t mac_idx, uint8_t tdest, pktConfig_t egress_pkt_cfg, uint32_t b_len, uint8_t eip_cdr, uint8_t eip_rdr ){
     uint32_t iter_cnt = 0;
-    uint32_t egress_data;
-    uint32_t ingress_data;
 	
 	uint32_t cdr_y_prep_count, rdr_y_prep_count, rdr_y_ring_base_addr_lo, cdr_y_ring_base_addr_lo;
 

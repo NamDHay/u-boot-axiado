@@ -27,6 +27,7 @@
 #define ETH_NET_ICMP_ID		0xa3c5
 #define ETH_NET_MIN_FRAME	60	/* without FCS */
 #define ETH_NET_BUF_SIZE	2048
+#define ETH_NET_LINK_RETRY	3
 #define ETH_NET_SPEED_PAYLOAD	1500
 #define ETH_NET_SPEED_CTRLC_PERIOD	256
 #define ETH_NET_SPEED_REPORT_MS	1000
@@ -55,6 +56,7 @@ void eth_net_init(struct eth_net *n, u8 mac_idx)
 	n->mac_idx = mac_idx;
 	n->dev.ops = &hcp_eth_ops;
 	n->dev.port = mac_idx - 1;
+	n->dev.max_speed = AX_ETH_1G;
 
 	/* per-port identity from eth_net.h; the env is not used */
 	memcpy(n->mac, cfg->mac, ARP_HLEN);
@@ -70,9 +72,37 @@ int eth_net_link_up(u8 mac_idx)
 	struct net_dev dev = {
 		.ops = &hcp_eth_ops,
 		.port = mac_idx - 1,
+		.max_speed = AX_ETH_1G,
+	};
+	u8 retry = ETH_NET_LINK_RETRY;
+	int ret;
+
+	ret = ax_eth_start(&dev);
+	if (ret)
+		return ret;
+
+	while ((ret = ax_hcp_start_link_up(mac_idx)) && --retry) {
+		printf("Internal PHY - Link Retry! %d\n", retry);
+		sgmii_link_try(mac_idx);
+	}
+	if (ret) {
+		printf("Internal PHY - Link Down! (%d)\n", ret);
+		return ret;
+	}
+	printf("Internal PHY - Link Up!\n");
+
+	return 0;
+}
+
+void eth_net_link_down(u8 mac_idx)
+{
+	struct net_dev dev = {
+		.ops = &hcp_eth_ops,
+		.port = mac_idx - 1,
+		.max_speed = AX_ETH_1G,
 	};
 
-	return ax_eth_start(&dev);
+	ax_eth_stop(&dev);
 }
 
 /* two-port mode (p2p, disabled): mac_idx the host RX FIFO last pointed at */

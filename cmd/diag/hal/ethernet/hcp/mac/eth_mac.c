@@ -2,6 +2,7 @@
 #include "eth_mac.h"
 #include "../eth_common_api/eth_common_api.h"
 #include <linux/delay.h>
+#include <linux/string.h>
 
 static inline u32 eth_mac_base(u8 mac_idx)
 {

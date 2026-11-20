@@ -1,13 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 #ifndef __ETH_MAC_H__
 #define __ETH_MAC_H__
-#include <dm.h>
 #include <asm/io.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <linux/types.h>
 #include "../shim/eth_reg.h"
-#include "../shim/ax_reg.h"
 #include "../shim/mac_define.h"
 
 #define AX_READ_MAC_REG32(mac, x) \

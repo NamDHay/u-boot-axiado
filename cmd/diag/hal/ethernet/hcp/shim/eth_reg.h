@@ -1,6 +1,5 @@
 #ifndef __ETH_REGS_H__
 #define __ETH_REGS_H__
-#include <dm.h>
 #include <asm/io.h>
 #include <stdio.h>
 

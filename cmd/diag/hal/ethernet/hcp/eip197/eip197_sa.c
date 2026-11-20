@@ -477,7 +477,6 @@ void gen_lookup_hash_record(uint32_t hash_rec_ocm_addr, HashRecd_t hash_recd, ui
 
 void eth_init_lookup_hash_record_egress(HashRecd_t *hash_rec){
     uint32_t iv[4];
-    uint32_t read_data;
     uint32_t packetType = ETH_EIP_PACKET_TYPE;
 
     if(packetType == IPV6_PACKET) {
@@ -519,7 +518,6 @@ void eth_init_lookup_hash_record_egress(HashRecd_t *hash_rec){
 
 void eth_init_lookup_hash_record_ingress(HashRecd_t *hash_rec){
     uint32_t iv[4];
-    uint32_t read_data;
     uint32_t packetType = ETH_EIP_PACKET_TYPE;
     
     iv[0] = IV_0;
@@ -752,7 +750,6 @@ void gen_egress_pkt_ipv4(uint32_t pkt_ocm_addr, pktConfig_t pktcfg, uint32_t ind
 }
 
 void eth_setup_egress_packet(pktConfig_t *pkt_cfg, uint32_t pkt_len){
-    uint32_t read_data;
     uint32_t packetType = ETH_EIP_PACKET_TYPE;
     // Egress Packet Generation
     if(packetType == IPV6_PACKET) {

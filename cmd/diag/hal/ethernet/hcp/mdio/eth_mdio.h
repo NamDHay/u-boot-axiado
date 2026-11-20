@@ -1,37 +1,24 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 #ifndef __ETH_MDIO_H__
 #define __ETH_MDIO_H__
-#include <dm.h>
 #include <asm/io.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <linux/types.h>
 #include <linux/delay.h>
 #include "../shim/eth_reg.h"
-#include "../shim/ax_reg.h"
 #include "../shim/mac_define.h"
 #include "../eth_common_api/eth_common_api.h"
+#include "../../../mdio/ax_mdio.h"
+#include "eth_phy_table.h"
 
-#define REALTEK_PHY 	31
-#define MARVELL_PHY 	22
-#define UNKNOWNED_PHY	0xFF
 #define INVALID_MAC_IDX 0xFF
 #define XGMII_PHY_RESET_TIMEOUT_MS	2000
+#define MDIO_PHY_RESET_TIMEOUT_MS	500
 
 #define DP83822_PHY_ID1		0x2000
 #define DP83822_PHY_ID2		0xa240
 #define DP83822_PHY_ID2_MASK	0xfff0
-
-enum ax_mdio_clause {
-	AX_MDIO_C22,
-	AX_MDIO_C45,
-};
-
-void ax_mdio_init(u8 mac_idx, enum ax_mdio_clause clause);
-u32 ax_mdio_read(u8 mac_idx, enum ax_mdio_clause clause, u8 phy_addr,
-		 u8 devad, u16 reg);
-void ax_mdio_write(u8 mac_idx, enum ax_mdio_clause clause, u8 phy_addr,
-		   u8 devad, u16 reg, u16 val);
 
 /* --- MDIO Phy Power Cycle --- */
 void mdio_phy_power_cycle(u8 mac_idx, u8 phy_addr, u8 reg);
@@ -48,6 +35,7 @@ void mdio_select_page(u8 mac_idx, u8 phy_addr, u8 reg,
 		      u8 page);
 void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an);
 void mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
+int mdio_soft_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_set_phy_an(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_setup_copper_an(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_enable_exphy_lb(u8 mac_idx, u8 phy_addr, u8 reg);

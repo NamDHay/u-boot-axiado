@@ -189,6 +189,12 @@ static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info
 
 		test_result = eth_init_exPhy(mac_idx, phyaddr, opt, phy_type);
 
+		if (phy_type == MARVELL_PHY &&
+		    test_ops == EXTERNAL_PHY_LOOPBACK)
+			mdio_disable_sgmii_autoneg(mac_idx);
+		else
+			mdio_setup_realtek_phy_autoneg(mac_idx);
+
 		if (hcp_mac_idx_valid(mac_idx)) {
 			hcp_phy_state[mac_idx].phyaddr = phyaddr;
 			hcp_phy_state[mac_idx].phy_type = phy_type;
@@ -242,15 +248,19 @@ static int hcp_stop_link_up(unsigned mac_idx)
 	phy = &hcp_phy_state[mac_idx];
 	switch (hcp_eth_speed[mac_idx]) {
 	case AX_ETH_10G:
-		if (hcp_phy_configured[mac_idx])
+		if (hcp_phy_configured[mac_idx]) {
 			xgmii_disable_phy_loopback(mac_idx, phy->phyaddr);
+			eth_xgmii_copper_sw_reset(phy->phyaddr);
+		}
 		hcp_phy_configured[mac_idx] = false;
 		xgmii_disable_near_loopback();
 		mac_stop_10g();
 		return 0;
 	case AX_ETH_100M:
-		if (hcp_phy_configured[mac_idx])
+		if (hcp_phy_configured[mac_idx]) {
 			mdio_rmii_disable_mii_loopback(mac_idx, phy->phyaddr);
+			mdio_soft_reset_phy(mac_idx, phy->phyaddr, UNKNOWNED_PHY);
+		}
 		break;
 	default:
 		if (!hcp_mac_idx_valid(mac_idx))
@@ -265,6 +275,7 @@ static int hcp_stop_link_up(unsigned mac_idx)
 					mdio_setup_copper_an(mac_idx, phy->phyaddr,
 							     phy->phy_type);
 			}
+			mdio_soft_reset_phy(mac_idx, phy->phyaddr, phy->phy_type);
 		}
 		break;
 	}
@@ -388,51 +399,74 @@ static int hcp_send(unsigned char buf[], int len)
 	return pkt_int - ((4 - mod) % 4);
 }
 
-#define HCP_ETH_LINK_RETRY	3
-
-static u8 hcp_eth_rxbuf[2048] __aligned(4);
+static u8 hcp_eth_rxbuf[ETH_TEST_TRAFFIC_MAX_BUFFER] __aligned(4);
 
 static int hcp_eth_mac_idx(struct net_dev *port)
 {
-	if (port->port >= GMII_PORT_COUNT)
+	int mac_idx;
+
+	if (port->max_speed == AX_ETH_10G)
+		mac_idx = 0;
+	else if (port->port < GMII_PORT_COUNT)
+		mac_idx = port->port + 1;
+	else
 		return -EINVAL;
 
-	return port->port + 1;
+	if (!ax_speed_get(port->max_speed, mac_idx))
+		return -EINVAL;
+
+	return mac_idx;
+}
+
+static int hcp_eth_sgmii_phy_up(unsigned mac_idx, int test_ops,
+				struct ax_phy_info *info, int phy_ret)
+{
+	if (info->phy_type == UNKNOWNED_PHY)
+		return -ENODEV;
+
+	if ((test_ops == EXTERNAL_PHY_RJ45_LOOPBACK ||
+	     test_ops == EXTERNAL_PHY_COPPER) && phy_ret != 1) {
+		printf("External PHY copper link down: %d\n", phy_ret);
+		return -ENOLINK;
+	}
+
+	if (test_ops != EXTERNAL_PHY_COPPER &&
+	    (info->phy_type == REALTEK_PHY ||
+	     test_ops == EXTERNAL_PHY_RJ45_LOOPBACK) &&
+	    wait_auto_neg_comple(mac_idx, info->phyaddr, info->phy_type) != 1)
+		return -ENOLINK;
+
+	return 0;
 }
 
 static int hcp_eth_start(struct net_dev *port)
 {
-	struct ax_phy_info *cfg = port->priv_pdata;
-	struct ax_phy_info info;
-	int test_ops = cfg ? cfg->opt.eth_run_test_ops : EXTERNAL_PHY_COPPER;
+	struct ax_phy_info def = {
+		.phyaddr = INVALID_MAC_IDX,
+		.phy_type = UNKNOWNED_PHY,
+		.opt = { .eth_run_test_ops = EXTERNAL_PHY_COPPER },
+	};
+	struct ax_phy_info *info = port->priv_pdata ? port->priv_pdata : &def;
+	enum ax_eth_speed speed = port->max_speed;
+	int test_ops = info->opt.eth_run_test_ops;
 	int mac_idx = hcp_eth_mac_idx(port);
-	u8 retry = HCP_ETH_LINK_RETRY;
 	int ret;
 
 	if (mac_idx < 0)
 		return mac_idx;
 
-	ret = hcp_phy_init(mac_idx, test_ops, &info, AX_ETH_1G);
-	if (test_ops == EXTERNAL_PHY_COPPER) {
-		if (ret != 1 || info.phy_type == UNKNOWNED_PHY) {
-			printf("External PHY copper link down: %d\n", ret);
-			return -ENOLINK;
+	if (test_ops != INTERNAL_PHY_LOOPBACK) {
+		ret = hcp_phy_init(mac_idx, test_ops, info, speed);
+		if (ret < 0)
+			return ret;
+		if (speed == AX_ETH_1G) {
+			ret = hcp_eth_sgmii_phy_up(mac_idx, test_ops, info, ret);
+			if (ret)
+				return ret;
 		}
-		mdio_setup_realtek_phy_autoneg(mac_idx);
 	}
 
-	hcp_mac_init(mac_idx, AX_ETH_1G);
-	while ((ret = hcp_start_link_up(mac_idx)) && --retry) {
-		printf("Internal PHY - Link Retry! %d\n", retry);
-		sgmii_link_try(mac_idx);
-	}
-	if (ret) {
-		printf("Internal PHY - Link Down! (%d)\n", ret);
-		return ret;
-	}
-	printf("Internal PHY - Link Up!\n");
-
-	return 0;
+	return hcp_mac_init(mac_idx, speed);
 }
 
 static int hcp_eth_send(struct net_dev *port, void *packet, int length)
@@ -470,8 +504,12 @@ static void hcp_eth_stop(struct net_dev *port)
 {
 	int mac_idx = hcp_eth_mac_idx(port);
 
-	if (mac_idx > 0)
-		hcp_stop_link_up(mac_idx);
+	if (mac_idx < 0)
+		return;
+
+	hcp_stop_link_up(mac_idx);
+	if (port->max_speed == AX_ETH_100M)
+		mac_reset_1g(mac_idx);
 }
 
 struct ax_eth_ops hcp_eth_ops = {

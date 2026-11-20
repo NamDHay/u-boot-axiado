@@ -226,7 +226,7 @@ void eth_eip197_clear_statistics_dropped_allPE() {
 }
 
 void eth_eip197_clear_oce_scratchpad(void) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -252,7 +252,7 @@ void eth_eip197_clear_oce_scratchpad(void) {
 }
 
 void eth_eip197_clear_ice_scratchpad(void) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -276,7 +276,7 @@ void eth_eip197_clear_ice_scratchpad(void) {
 }
 
 void eth_eip96_config(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t pe_offset = 0x2000;
     int pe_cnt;
 
@@ -425,7 +425,7 @@ void eth_eip197_config_record_cache_coherence(void){
 
 //Configure the Processing Engine
 void eth_eip197_config_pe(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t pe_offset = 0x2000;
     int pe_cnt;
 
@@ -493,7 +493,7 @@ void eth_eip197_config_pe(void){
  * Enable Processing on DSE
  */
 void eth_eip197_config_PE_thread(void) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t hia_offset = 0x80;
     int hia_cnt;
     
@@ -608,7 +608,7 @@ void eth_eip197_config_engine_sync_mask(void) {
 }
 
 void eth_eip197_config_reload_oce(void) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -637,7 +637,7 @@ void eth_eip197_config_reload_oce(void) {
 }
 
 void eth_eip197_config_reload_ice(void) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -708,7 +708,7 @@ int eth_eip_polling_ipue_firmware(void) {
 }
 
 void eth_eip197_ifpp_firmware_load(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -742,7 +742,7 @@ void eth_eip197_ifpp_firmware_load(void){
 }
 
 void eth_eip197_ipue_firmware_load(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -787,7 +787,7 @@ int eth_eip_polling_opue_firmware(void) {
 }
 
 void eth_eip197_ofpp_firmware_load(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -826,7 +826,7 @@ void eth_eip197_ofpp_firmware_load(void){
 }
 
 void eth_eip197_opue_firmware_load(void){
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -1167,7 +1167,7 @@ void eth_eip197_config_flue_lut_enable(void){
     //CS_OPTIONS: 0xB4001F03 //12 lookup tables
     //Enable 12 LUT Tables.
     //access_enable = 1 | table_enable = 1
-    uint32_t flue_config_base = FLUE_CONFIG_0, read_data;
+    uint32_t flue_config_base = FLUE_CONFIG_0;
 
     for(int i=0; i<12; i++) {
         writel(0xC701005C, AXI4S_EIP_BASE + (flue_config_base + (i*0x20)));
@@ -1206,7 +1206,7 @@ RDR0 base address → [ Entry 0 ] (48 bytes)
 
 */
 void eth_eip197_config_RDR_ring(uint32_t b_len) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 
@@ -1341,7 +1341,7 @@ void eth_eip197_redirect_src_ifc_to_inline_interface_allPE(uint8_t eip_cdr) {
 }
 
 void eth_eip197_config_CDR_ring(uint32_t b_len) {
-    uint32_t read_data, reg_addr;
+    uint32_t reg_addr;
     uint32_t reg_offset;
     int reg_cnt;
 

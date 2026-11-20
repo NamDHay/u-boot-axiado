@@ -3,10 +3,19 @@
 #define __ETH_PHY_TABLE_H__
 #include <linux/types.h>
 
+#define REALTEK_PHY 	31
+#define MARVELL_PHY 	22
+#define UNKNOWNED_PHY	0xFF
+
 enum ax_eth_speed {
 	AX_ETH_100M,
 	AX_ETH_1G,
 	AX_ETH_10G,
+};
+
+enum ax_mdio_clause {
+	AX_MDIO_C22,
+	AX_MDIO_C45,
 };
 
 struct ax_phy_desc {
@@ -28,5 +37,6 @@ struct ax_speed_desc {
 
 const struct ax_speed_desc *ax_speed_get(u8 speed, u8 mac_idx);
 const struct ax_phy_desc *ax_phy_probe(u8 mac_idx, u8 speed, u8 *addr);
+const struct ax_phy_desc *ax_phy_lookup(u16 id1, u16 id2, u8 *speed);
 
 #endif

@@ -34,24 +34,49 @@
 
 /* ===================== Part 1: helper functions ===================== */
 
+static void eth_dev_init(struct net_dev *dev, struct ax_phy_info *info,
+			 u8 mac_idx, enum ax_eth_speed speed, int test_ops)
+{
+	memset(info, 0, sizeof(*info));
+	info->phyaddr = INVALID_MAC_IDX;
+	info->phy_type = UNKNOWNED_PHY;
+	info->opt.eth_run_test_ops = test_ops;
+
+	memset(dev, 0, sizeof(*dev));
+	dev->ops = &hcp_eth_ops;
+	dev->port = mac_idx ? mac_idx - 1 : 0;
+	dev->max_speed = speed;
+	dev->priv_pdata = info;
+}
+
+static u8 eth_dev_mac_idx(struct net_dev *dev)
+{
+	return dev->max_speed == AX_ETH_10G ? ETH_XGMII_MAC_IDX : dev->port + 1;
+}
+
 /*
  * Send one frame and read it back into rxbuff. With link_retry, a drop
  * (RX timeout or wrong length) runs sgmii_link_try() and sends the same
  * frame again, up to ETH_TEST_LINK_RETRY times. Returns the RX length of
  * the last try, or < 0 on TX failure / RX timeout.
  */
-static int eth_test_xfer(u8 mac_idx, u16 pkt, unsigned char *txbuff,
+static int eth_test_xfer(struct net_dev *dev, u16 pkt, unsigned char *txbuff,
 			 int frame_len, unsigned char *rxbuff, bool link_retry)
 {
+	u8 mac_idx = eth_dev_mac_idx(dev);
+	uchar *rxpkt;
 	int rx_len, retry;
 
 	for (retry = 0; ; retry++) {
-		if (ax_hcp_send(txbuff, frame_len) != frame_len) {
+		if (ax_eth_send(dev, txbuff, frame_len)) {
 			printf("frame length mismatch\n");
 			return -1;
 		}
-		rx_len = ax_hcp_recv(mac_idx, rxbuff,
-				     ETH_TEST_TRAFFIC_MAX_BUFFER);
+		rx_len = ax_eth_recv(dev, 0, &rxpkt);
+		if (rx_len > 0) {
+			memcpy(rxbuff, rxpkt, rx_len);
+			ax_eth_free_pkt(dev, rxpkt, rx_len);
+		}
 		if (rx_len == frame_len || !link_retry ||
 		    retry == ETH_TEST_LINK_RETRY)
 			return rx_len;
@@ -69,17 +94,18 @@ static int eth_test_xfer(u8 mac_idx, u16 pkt, unsigned char *txbuff,
  * Send txbuff pkt_cnt times and compare every frame read back.
  * Returns 1 when all frames come back unchanged, 0 otherwise.
  */
-static int eth_test_traffic_frame(u8 mac_idx, u16 pkt_cnt,
+static int eth_test_traffic_frame(struct net_dev *dev, u16 pkt_cnt,
 				  unsigned char *txbuff, int frame_len,
 				  bool link_retry)
 {
+	u8 mac_idx = eth_dev_mac_idx(dev);
 	uint16_t i = 0;
 	int dropped = 0, mismatched = 0;
 	int rx_len;
 	unsigned char rxbuff[ETH_TEST_TRAFFIC_MAX_BUFFER] = { 0 };
 
 	for (i = 0; i < pkt_cnt; i++) {
-		rx_len = eth_test_xfer(mac_idx, i, txbuff, frame_len, rxbuff,
+		rx_len = eth_test_xfer(dev, i, txbuff, frame_len, rxbuff,
 				       link_retry);
 		if (rx_len < 0)
 			break;
@@ -107,8 +133,8 @@ static int eth_test_traffic_frame(u8 mac_idx, u16 pkt_cnt,
 }
 
 /* Loopback traffic with a test frame (src 02:bb:bb:bb:bb:bb) to dest_mac */
-static int eth_test_traffic(u8 mac_idx, u16 pkt_cnt, unsigned char *dest_mac,
-			    bool link_retry)
+static int eth_test_traffic(struct net_dev *dev, u16 pkt_cnt,
+			    unsigned char *dest_mac, bool link_retry)
 {
 	int frame_len;
 	unsigned char txbuff[ETH_TEST_TRAFFIC_MAX_BUFFER] = { 0 };
@@ -117,7 +143,7 @@ static int eth_test_traffic(u8 mac_idx, u16 pkt_cnt, unsigned char *dest_mac,
 
 	frame_len = generate_ethernet_packet(txbuff, dest_mac, src_mac,
 					     ETH_TEST_TRAFFIC_SIZE);
-	return eth_test_traffic_frame(mac_idx, pkt_cnt, txbuff, frame_len,
+	return eth_test_traffic_frame(dev, pkt_cnt, txbuff, frame_len,
 				      link_retry);
 }
 
@@ -146,7 +172,7 @@ static int generate_ethernet_ctrlframe_packet(unsigned char *tx_buffer,
 }
 
 /* Same traffic loop as eth_test_traffic(), but with a MAC control frame */
-static int eth_test_traffic_ctrl_frame(u8 mac_idx, u16 pkt_cnt)
+static int eth_test_traffic_ctrl_frame(struct net_dev *dev, u16 pkt_cnt)
 {
 	int frame_len;
 	unsigned char txbuff[ETH_TEST_TRAFFIC_MAX_BUFFER] = { 0 };
@@ -158,12 +184,12 @@ static int eth_test_traffic_ctrl_frame(u8 mac_idx, u16 pkt_cnt)
 	frame_len = generate_ethernet_ctrlframe_packet(txbuff, dest_mac,
 						       src_mac,
 						       ETH_TEST_TRAFFIC_SIZE);
-	return eth_test_traffic_frame(mac_idx, pkt_cnt, txbuff, frame_len,
+	return eth_test_traffic_frame(dev, pkt_cnt, txbuff, frame_len,
 				      false);
 }
 
 /* Send only, nothing is read back: the MAC drop counters are checked after */
-static int eth_test_traffic_drop_events(u8 mac_idx, u16 pkt_cnt,
+static int eth_test_traffic_drop_events(struct net_dev *dev, u16 pkt_cnt,
 					unsigned char *dest_mac)
 {
 	int status = 1;
@@ -178,13 +204,13 @@ static int eth_test_traffic_drop_events(u8 mac_idx, u16 pkt_cnt,
 
 	for (i = 0; i < pkt_cnt; i++) {
 		status = 0;
-		ax_hcp_send(txbuff, frame_len);
+		ax_eth_send(dev, txbuff, frame_len);
 	}
 	return status;
 }
 
 /* Loopback traffic for RMII, src and dest MAC are all zero */
-static int eth_test_traffic_rmii(u8 mac_idx, u16 pkt_cnt,
+static int eth_test_traffic_rmii(struct net_dev *dev, u16 pkt_cnt,
 				 unsigned char *dest_mac)
 {
 	int frame_len;
@@ -194,17 +220,17 @@ static int eth_test_traffic_rmii(u8 mac_idx, u16 pkt_cnt,
 
 	frame_len = generate_ethernet_packet(txbuff, dest_mac, src_mac,
 					     ETH_TEST_TRAFFIC_SIZE);
-	return eth_test_traffic_frame(mac_idx, pkt_cnt, txbuff, frame_len,
+	return eth_test_traffic_frame(dev, pkt_cnt, txbuff, frame_len,
 				      false);
 }
 
-/* MAC init for the loopback tests; selects the EIP-197 path when enabled */
-static int eth_lb_mac_init(u8 mac_idx, enum ax_eth_speed speed)
+/* Start the port for the loopback tests; selects the EIP-197 path when enabled */
+static int eth_lb_start(struct net_dev *dev)
 {
 #if ETH_CLI_EIP
-	ax_hcp_eip_path(mac_idx, ax_hcp_get_eip());
+	ax_hcp_eip_path(eth_dev_mac_idx(dev), ax_hcp_get_eip());
 #endif
-	return ax_hcp_mac_init(mac_idx, speed);
+	return ax_eth_start(dev);
 }
 
 #if ETH_CLI_EIP
@@ -218,21 +244,21 @@ static int eth_eip_traffic(u8 mac_idx)
 #endif
 
 /* Loopback traffic: EIP-197 test when enabled, plain frames otherwise */
-static int eth_lb_traffic(u8 mac_idx, unsigned char *dest_mac,
+static int eth_lb_traffic(struct net_dev *dev, unsigned char *dest_mac,
 			  bool link_retry)
 {
 #if ETH_CLI_EIP
 	if (ax_hcp_get_eip())
-		return eth_eip_traffic(mac_idx);
+		return eth_eip_traffic(eth_dev_mac_idx(dev));
 #endif
-	return eth_test_traffic(mac_idx, ETH_TEST_DFLT_FRAMES, dest_mac,
+	return eth_test_traffic(dev, ETH_TEST_DFLT_FRAMES, dest_mac,
 				link_retry);
 }
 
 /* Common failure exit of every test: tear the link down, report failure */
-static int eth_test_fail(u8 mac_idx)
+static int eth_test_fail(struct net_dev *dev)
 {
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(dev);
 	return CMD_RET_FAILURE;
 }
 
@@ -242,14 +268,17 @@ static int eth_test_fail(u8 mac_idx)
 static int eth_mac_internal_lb(u8 mac_idx)
 {
 	int ret;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: Port: %d\n", mac_idx - 1);
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 
-	if (eth_lb_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	if (eth_lb_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 #if ETH_CLI_EIP
 	if (ax_hcp_get_eip())
@@ -257,8 +286,8 @@ static int eth_mac_internal_lb(u8 mac_idx)
 	else
 #endif
 		enable_internal_near_end_lb(mac_idx);
-	ret = eth_lb_traffic(mac_idx, dest_mac, true);
-	ax_hcp_stop_link_up(mac_idx);
+	ret = eth_lb_traffic(&dev, dest_mac, true);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("MAC Internal Loopback init successed: %d\n", ret);
@@ -269,36 +298,23 @@ static int eth_mac_internal_lb(u8 mac_idx)
 }
 
 /*
- * Shared part of the external PHY and RJ45 tests, after the PHY is set up:
- * SGMII AN, MAC init, wait for the SGMII link and run the traffic.
+ * Shared part of the external PHY and RJ45 tests, after ax_eth_start():
+ * wait for the SGMII link and run the traffic.
  * Marvell PHY loopback runs with SGMII AN off and without link retry.
  */
-static int eth_mac_external_lb(u8 mac_idx, u8 phyaddr,
-			       eth_test_options opt, u8 reg)
+static int eth_mac_external_lb(struct net_dev *dev, struct ax_phy_info *info)
 {
+	u8 mac_idx = eth_dev_mac_idx(dev);
 	int ret = 1;
 	u8 retry = 3;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
-	bool marvell_lb = reg == MARVELL_PHY &&
-			  opt.eth_run_test_ops == EXTERNAL_PHY_LOOPBACK;
+	bool marvell_lb = info->phy_type == MARVELL_PHY &&
+			  info->opt.eth_run_test_ops == EXTERNAL_PHY_LOOPBACK;
 
-	if (marvell_lb)
-		mdio_disable_sgmii_autoneg(mac_idx);
-	else
-		mdio_setup_realtek_phy_autoneg(mac_idx);
-	if (reg == REALTEK_PHY ||
-	    opt.eth_run_test_ops == EXTERNAL_PHY_RJ45_LOOPBACK) {
-		ret = wait_auto_neg_comple(mac_idx, phyaddr, reg);
-		if (ret != 1)
-			return ret;
-	}
-	printf("Start Init: Port: %d\n", mac_idx - 1);
-
-	eth_lb_mac_init(mac_idx, AX_ETH_1G);
 	if (marvell_lb) {
 		ax_hcp_start_link_up(mac_idx);
-		ret = eth_lb_traffic(mac_idx, dest_mac, false);
+		ret = eth_lb_traffic(dev, dest_mac, false);
 		eth_print_mac_counters(mac_idx);
 		return ret;
 	}
@@ -312,13 +328,14 @@ try_again:
 			sgmii_link_try(mac_idx);
 			goto try_again;
 		}
-		if (reg == REALTEK_PHY)
-			mdio_disable_realtek_phy_autoneg(mac_idx, phyaddr, reg);
+		if (info->phy_type == REALTEK_PHY)
+			mdio_disable_realtek_phy_autoneg(mac_idx, info->phyaddr,
+							 info->phy_type);
 		return 0;
 	}
 	printf("Internal PHY - Link Up!\n");
 
-	ret = eth_lb_traffic(mac_idx, dest_mac, true);
+	ret = eth_lb_traffic(dev, dest_mac, true);
 	eth_print_mac_counters(mac_idx);
 	return ret;
 }
@@ -327,17 +344,17 @@ try_again:
 static int eth_sgmii_external_phy_lb(u8 mac_idx)
 {
 	int ret;
+	struct net_dev dev;
 	struct ax_phy_info info;
 
-	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_LOOPBACK, &info,
-			      AX_ETH_1G);
-	if (ret < 0 || info.phy_type == UNKNOWNED_PHY) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	ret = eth_lb_start(&dev);
+	if (ret < 0) {
 		printf("External PHY init failed: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
-	ret = eth_mac_external_lb(mac_idx, info.phyaddr, info.opt,
-				  info.phy_type);
-	ax_hcp_stop_link_up(mac_idx);
+	ret = eth_mac_external_lb(&dev, &info);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("External Loopback init successed: %d\n", ret);
@@ -351,22 +368,19 @@ static int eth_sgmii_external_phy_lb(u8 mac_idx)
 static int eth_sgmii_rj45_lb(u8 mac_idx)
 {
 	int ret;
+	struct net_dev dev;
 	struct ax_phy_info info;
 
-	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_RJ45_LOOPBACK, &info,
-			      AX_ETH_1G);
-	if (ret < 0 || info.phy_type == UNKNOWNED_PHY) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G,
+		     EXTERNAL_PHY_RJ45_LOOPBACK);
+	ret = eth_lb_start(&dev);
+	if (ret < 0) {
 		printf("External PHY init failed: %d\n", ret);
-		return eth_test_fail(mac_idx);
-	}
-	if (ret != 1) {
-		printf("RJ45 copper link down: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 
-	ret = eth_mac_external_lb(mac_idx, info.phyaddr, info.opt,
-				  info.phy_type);
-	ax_hcp_stop_link_up(mac_idx);
+	ret = eth_mac_external_lb(&dev, &info);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("RJ45 Loopback init successed: %d\n", ret);
@@ -380,16 +394,17 @@ static int eth_sgmii_rj45_lb(u8 mac_idx)
 static int eth_rmii_external_lb(u8 mac_idx)
 {
 	int ret;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x00, 0x00, 0x00,
 						      0x00, 0x00, 0x00 };
 
 	printf("Start Init: RMII Port: %d\n", mac_idx - 1);
-	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_LOOPBACK, NULL,
-			      AX_ETH_100M);
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_100M, EXTERNAL_PHY_LOOPBACK);
+	ret = eth_lb_start(&dev);
 	if (ret < 0)
 		return CMD_RET_FAILURE;
 
-	eth_lb_mac_init(mac_idx, AX_ETH_100M);
 	ax_hcp_start_link_up(mac_idx);
 	mdelay(100);
 #if ETH_CLI_EIP
@@ -397,11 +412,11 @@ static int eth_rmii_external_lb(u8 mac_idx)
 		ret = eth_eip_traffic(mac_idx);
 	else
 #endif
-		ret = eth_test_traffic_rmii(mac_idx, ETH_TEST_DFLT_FRAMES,
+		ret = eth_test_traffic_rmii(&dev, ETH_TEST_DFLT_FRAMES,
 					    dest_mac);
 	eth_print_mac_counters(mac_idx);
 
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("RMII External Loopback init successed: %d\n", ret);
@@ -415,19 +430,23 @@ static int eth_rmii_external_lb(u8 mac_idx)
 static int eth_xgmii_internal_lb(u8 port)
 {
 	int ret;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: XGMII Port: %d\n", port - 1);
-	eth_lb_mac_init(ETH_XGMII_MAC_IDX, AX_ETH_10G);
+	eth_dev_init(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
+		     INTERNAL_PHY_LOOPBACK);
+	eth_lb_start(&dev);
 	ax_hcp_start_link_up(ETH_XGMII_MAC_IDX);
 	xgmii_enable_near_loopback();
 	mdelay(100);
 
-	ret = eth_lb_traffic(ETH_XGMII_MAC_IDX, dest_mac, false);
+	ret = eth_lb_traffic(&dev, dest_mac, false);
 	eth_print_mac_counters(ETH_XGMII_MAC_IDX);
 
-	ax_hcp_stop_link_up(ETH_XGMII_MAC_IDX);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("XGMII Internal Loopback passed\n");
@@ -441,22 +460,24 @@ static int eth_xgmii_internal_lb(u8 port)
 static int eth_xgmii_external_lb(u8 port)
 {
 	int ret;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: XGMII Port: %d\n", port - 1);
-	ret = ax_hcp_phy_init(ETH_XGMII_MAC_IDX, EXTERNAL_PHY_LOOPBACK, NULL,
-			      AX_ETH_10G);
+	eth_dev_init(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
+		     EXTERNAL_PHY_LOOPBACK);
+	ret = eth_lb_start(&dev);
 	if (ret < 0)
 		return CMD_RET_FAILURE;
 
-	eth_lb_mac_init(ETH_XGMII_MAC_IDX, AX_ETH_10G);
 	ax_hcp_start_link_up(ETH_XGMII_MAC_IDX);
 
-	ret = eth_lb_traffic(ETH_XGMII_MAC_IDX, dest_mac, false);
+	ret = eth_lb_traffic(&dev, dest_mac, false);
 	eth_print_mac_counters(ETH_XGMII_MAC_IDX);
 
-	ax_hcp_stop_link_up(ETH_XGMII_MAC_IDX);
+	ax_eth_stop(&dev);
 
 	if (ret) {
 		printf("XGMII External Loopback passed\n");
@@ -492,13 +513,13 @@ static int eth_sgmii_ping(u8 mac_idx, const char *ip_str, int count)
 	if (n.nexthop_ip.s_addr != n.peer_ip.s_addr)
 		printf("via gateway %pI4\n", &n.gw);
 	if (eth_net_link_up(mac_idx)) {
-		ax_hcp_stop_link_up(mac_idx);
+		eth_net_link_down(mac_idx);
 		return CMD_RET_FAILURE;
 	}
 
 	ret = eth_net_run_ping(&n, count);
 	eth_print_mac_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	eth_net_link_down(mac_idx);
 
 	return ret;
 }
@@ -513,7 +534,7 @@ static int eth_sgmii_recv(u8 mac_idx)
 	n.verbose = true;
 
 	if (eth_net_link_up(mac_idx)) {
-		ax_hcp_stop_link_up(mac_idx);
+		eth_net_link_down(mac_idx);
 		return CMD_RET_FAILURE;
 	}
 
@@ -527,7 +548,7 @@ static int eth_sgmii_recv(u8 mac_idx)
 	printf("Stopped after %lu.%03lu s: %u ARP reply(s), %u ICMP echo reply(s)\n",
 	       ms / 1000, ms % 1000, n.arp_replied, n.icmp_replied);
 	eth_print_mac_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	eth_net_link_down(mac_idx);
 	return CMD_RET_SUCCESS;
 }
 
@@ -546,7 +567,7 @@ static int eth_sgmii_speed(u8 mac_idx, int seconds, u32 pkt_len)
 #if ETH_CLI_EIP
 		ax_hcp_eip_path(mac_idx, false);
 #endif
-		ax_hcp_stop_link_up(mac_idx);
+		eth_net_link_down(mac_idx);
 		return CMD_RET_FAILURE;
 	}
 
@@ -557,7 +578,7 @@ static int eth_sgmii_speed(u8 mac_idx, int seconds, u32 pkt_len)
 	else
 #endif
 		ret = eth_net_run_speed(&n, seconds);
-	ax_hcp_stop_link_up(mac_idx);
+	eth_net_link_down(mac_idx);
 
 	return ret;
 }
@@ -580,8 +601,9 @@ static int eth_sgmii_p2p(u8 src_mac, u8 dst_mac, int count)
 	       &dst.ip, dst.mac, dst_mac - 1, &src.ip, src.mac, src_mac - 1);
 	ret = eth_net_link_up(dst_mac);
 	if (eth_net_link_up(src_mac) || (ret && eth_net_link_up(dst_mac))) {
-		ax_hcp_stop_link_up(dst_mac);
-		return eth_test_fail(src_mac);
+		eth_net_link_down(dst_mac);
+		eth_net_link_down(src_mac);
+		return CMD_RET_FAILURE;
 	}
 
 	ret = eth_net_run_ping(&src, count);
@@ -589,8 +611,8 @@ static int eth_sgmii_p2p(u8 src_mac, u8 dst_mac, int count)
 	       dst_mac - 1, dst.arp_replied, dst.icmp_replied);
 	eth_print_mac_counters(src_mac);
 	eth_print_mac_counters(dst_mac);
-	ax_hcp_stop_link_up(src_mac);
-	ax_hcp_stop_link_up(dst_mac);
+	eth_net_link_down(src_mac);
+	eth_net_link_down(dst_mac);
 
 	return ret;
 }
@@ -602,21 +624,24 @@ static int eth_sgmii_p2p(u8 src_mac, u8 dst_mac, int count)
 static int eth_mac_auto_neg_mon(u8 mac_idx)
 {
 	u32 test_result = 1;
+	struct net_dev dev;
+	struct ax_phy_info info;
 
 	printf("======== SGMII %d - AUTO NEG MON TEST =========\n",
 	       mac_idx - 1);
 	auto_neg_mon_clear_bit(mac_idx);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	if (ax_hcp_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	if (ax_hcp_start_link_up(mac_idx)) {
 		printf("Internal PHY - Link Down!\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	test_result = eth_auto_neg_mon(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -624,20 +649,23 @@ static int eth_mac_auto_neg_mon(u8 mac_idx)
 static int eth_mac_ge_mon(u8 mac_idx)
 {
 	u32 test_result = 1;
+	struct net_dev dev;
+	struct ax_phy_info info;
 
 	printf("======== SGMII %d - GE MON TEST =========\n", mac_idx - 1);
 	ge_mon_clear_bit(mac_idx);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	if (ax_hcp_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	if (ax_hcp_start_link_up(mac_idx)) {
 		printf("Internal PHY - Link Down!\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	test_result = eth_ge_mon(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -645,20 +673,23 @@ static int eth_mac_ge_mon(u8 mac_idx)
 static int eth_broadcast_frame(u8 mac_idx)
 {
 	u32 test_result = 1;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0xFF, 0xFF, 0xFF,
 						      0xFF, 0xFF, 0xFF };
 
 	printf("======== SGMII %d - BROADCAST FRAME TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	if (ax_hcp_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	enable_internal_near_end_lb(mac_idx);
-	eth_test_traffic(mac_idx, ETH_TEST_DFLT_FRAMES, dest_mac, false);
+	eth_test_traffic(&dev, ETH_TEST_DFLT_FRAMES, dest_mac, false);
 	test_result = eth_print_broadcast_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -666,20 +697,23 @@ static int eth_broadcast_frame(u8 mac_idx)
 static int eth_crc_fwd(u8 mac_idx)
 {
 	u32 test_result = 1;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
 
 	printf("======== SGMII %d - CRC FORWARDING TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	if (ax_hcp_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	enable_internal_near_end_lb(mac_idx);
-	test_result = eth_test_traffic(mac_idx, ETH_TEST_DFLT_FRAMES, dest_mac,
+	test_result = eth_test_traffic(&dev, ETH_TEST_DFLT_FRAMES, dest_mac,
 				       false);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -691,6 +725,7 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 {
 	int ret, status;
 	u32 test_result;
+	struct net_dev dev;
 	struct ax_phy_info info;
 	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
 
@@ -698,13 +733,12 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
 
-	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_LOOPBACK, &info,
-			      AX_ETH_1G);
-	if (ret < 0 || info.phy_type == UNKNOWNED_PHY) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	ret = ax_eth_start(&dev);
+	if (ret < 0) {
 		printf("External PHY init failed: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
-	ax_hcp_mac_init(mac_idx, AX_ETH_1G);
 	writel(readl(mac_base + R_COMMAND_CONFIG) | MAC_CC_PAUSE_FWD,
 	       mac_base + R_COMMAND_CONFIG);
 	if (ax_hcp_start_link_up(mac_idx)) {
@@ -712,14 +746,14 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 		if (info.phy_type == REALTEK_PHY)
 			mdio_disable_realtek_phy_autoneg(mac_idx, info.phyaddr,
 							 info.phy_type);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type);
-	status = eth_test_traffic_ctrl_frame(mac_idx, ETH_TEST_DFLT_FRAMES);
+	status = eth_test_traffic_ctrl_frame(&dev, ETH_TEST_DFLT_FRAMES);
 	if (!status)
 		printf("Warning: control frame traffic reported errors\n");
 	test_result = eth_print_ctrl_frame_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -727,19 +761,22 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 static int eth_drop_events(u8 mac_idx)
 {
 	u32 test_result = 1;
+	struct net_dev dev;
+	struct ax_phy_info info;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0x80, 0xC2,
 						      0x00, 0x00, 0x01 };
 
 	printf("======== SGMII %d - DROP EVENTS TEST =========\n", mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	if (ax_hcp_mac_init(mac_idx, AX_ETH_1G) < 0) {
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	enable_internal_near_end_lb(mac_idx);
-	eth_test_traffic_drop_events(mac_idx, ETH_TEST_DFLT_FRAMES, dest_mac);
+	eth_test_traffic_drop_events(&dev, ETH_TEST_DFLT_FRAMES, dest_mac);
 	test_result = eth_print_drop_event_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
@@ -751,6 +788,7 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 {
 	int ret, retry = 20;
 	u32 test_result = 0;
+	struct net_dev dev;
 	struct ax_phy_info info;
 	struct ax_phy_info gen_info = { .phy_type = UNKNOWNED_PHY };
 	static unsigned char rxbuff[ETH_TEST_TRAFFIC_MAX_BUFFER];
@@ -758,6 +796,7 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 	printf("======== SGMII %d - Fragments Packets TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_COPPER);
 
 	ax_hcp_mac_init(mac_idx, AX_ETH_1G);
 	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_COPPER, &info,
@@ -766,14 +805,14 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 	       info.phy_type);
 	if (ret < 0 || info.phy_type == UNKNOWNED_PHY) {
 		printf("External PHY init failed: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	mac_cfg_jabber_packet(mac_idx);
 	while (ax_hcp_start_link_up(mac_idx)) {
 		printf("Internal PHY - Link Down!\n");
 		if (!retry--) {
 			printf("Internal PHY - Link retries exhausted\n");
-			return eth_test_fail(mac_idx);
+			return eth_test_fail(&dev);
 		}
 		printf("Retry Init MAC - PHY: %d\n", retry);
 		ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_COPPER, &info,
@@ -789,26 +828,27 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 	       gen_info.phyaddr, gen_info.phy_type);
 	if (gen_info.phy_type != MARVELL_PHY) {
 		printf("Generator PHY is not 88E1512\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	if (ret != 1 ||
 	    !wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type)) {
 		printf("Copper link not ready, packet generator not started\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	mdio_phy_88e1512_packet_64bytes_gen(4, gen_info.phyaddr,
 					    gen_info.phy_type);
 	ingress_packet_error_check(mac_idx, rxbuff, ETH_TEST_TRAFFIC_MAX_BUFFER);
 	test_result = eth_print_fragments_counters(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 
 /* One frame over external PHY loopback must raise GE_MON and HPI_MON */
 static int eth_mac_hpi_mon(u8 mac_idx)
 {
-	int phy, ret, frame_len, tx_len;
+	int phy, ret, frame_len;
 	u32 test_result = 0;
+	struct net_dev dev;
 	static unsigned char txbuff[ETH_TEST_TRAFFIC_MAX_BUFFER];
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0xaa, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
@@ -818,42 +858,37 @@ static int eth_mac_hpi_mon(u8 mac_idx)
 
 	printf("======== SGMII %d - HPI MON TEST =========\n", mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	phy = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_LOOPBACK, &info,
-			      AX_ETH_1G);
+	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	phy = ax_eth_start(&dev);
 	printf("DUT PHY: phyaddr %d, phy_type %d\n", info.phyaddr,
 	       info.phy_type);
-	if (phy < 0 || info.phy_type == UNKNOWNED_PHY) {
+	if (phy < 0) {
 		printf("External PHY init failed: %d\n", phy);
-		return eth_test_fail(mac_idx);
-	}
-	ret = ax_hcp_mac_init(mac_idx, AX_ETH_1G);
-	if (ret < 0) {
-		printf("MAC init failed: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	ret = ax_hcp_start_link_up(mac_idx);
 	if (ret) {
 		printf("SGMII link down: %d\n", ret);
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
-	if (phy < 0 || info.phy_type == REALTEK_PHY) {
+	if (info.phy_type == REALTEK_PHY) {
 		if (!wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type))
-			return eth_test_fail(mac_idx);
+			return eth_test_fail(&dev);
 	}
 	if (!irq_hpi_clear_bit(mac_idx)) {
 		printf("HPI MON bit clear failed, cannot proceed\n");
-		return eth_test_fail(mac_idx);
+		return eth_test_fail(&dev);
 	}
 	memset(txbuff, 0, sizeof(txbuff));
 	frame_len = generate_ethernet_packet(txbuff, dest_mac, src_mac,
 					     ETH_TEST_TRAFFIC_SIZE);
-	tx_len = ax_hcp_send(txbuff, frame_len);
-	if (tx_len != frame_len) {
-		printf("Packet send failed: %d/%d\n", tx_len, frame_len);
-		return eth_test_fail(mac_idx);
+	ret = ax_eth_send(&dev, txbuff, frame_len);
+	if (ret) {
+		printf("Packet send failed: %d/%d\n", ret, frame_len);
+		return eth_test_fail(&dev);
 	}
 	test_result = eth_print_irq_hpi(mac_idx);
-	ax_hcp_stop_link_up(mac_idx);
+	ax_eth_stop(&dev);
 	return test_result ? CMD_RET_SUCCESS : CMD_RET_FAILURE;
 }
 

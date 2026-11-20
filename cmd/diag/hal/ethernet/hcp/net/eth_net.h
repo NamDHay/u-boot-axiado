@@ -85,6 +85,7 @@ struct eth_net {
 void eth_net_init(struct eth_net *n, u8 mac_idx);
 /* Bring the copper + SGMII link up. Returns 0 on link up. */
 int eth_net_link_up(u8 mac_idx);
+void eth_net_link_down(u8 mac_idx);
 /* Receive and handle at most one frame. */
 void eth_net_service(struct eth_net *n);
 /* Resolve n->nexthop_ip with ARP, then send count ICMP echo requests. */

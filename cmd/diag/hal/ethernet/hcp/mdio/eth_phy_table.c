@@ -51,6 +51,25 @@ static const struct ax_phy_desc *ax_phy_match(const struct ax_speed_desc *sp,
 	return NULL;
 }
 
+const struct ax_phy_desc *ax_phy_lookup(u16 id1, u16 id2, u8 *speed)
+{
+	const struct ax_phy_desc *phy;
+	int s, i;
+
+	for (s = 0; s < ARRAY_SIZE(ax_speeds); s++) {
+		for (i = 0; i < ax_speeds[s].phy_cnt; i++) {
+			phy = &ax_speeds[s].phys[i];
+			if (phy->id1 == id1 &&
+			    (id2 & phy->id2_mask) == (phy->id2 & phy->id2_mask)) {
+				if (speed)
+					*speed = s;
+				return phy;
+			}
+		}
+	}
+	return NULL;
+}
+
 static bool ax_phy_list_has(const struct ax_speed_desc *sp, u8 clause)
 {
 	int i;
@@ -67,6 +86,7 @@ const struct ax_phy_desc *ax_phy_probe(u8 mac_idx, u8 speed, u8 *addr)
 	const struct ax_phy_desc *phy;
 	u16 id1, id2;
 	u8 clause, phy_addr;
+	int devad;
 
 	*addr = INVALID_MAC_IDX;
 	if (!sp)
@@ -75,10 +95,11 @@ const struct ax_phy_desc *ax_phy_probe(u8 mac_idx, u8 speed, u8 *addr)
 	for (clause = AX_MDIO_C22; clause <= AX_MDIO_C45; clause++) {
 		if (!ax_phy_list_has(sp, clause))
 			continue;
-		ax_mdio_init(mac_idx, clause);
+		devad = clause == AX_MDIO_C45 ? MDIO_MMD_PMAPMD : MDIO_DEVAD_NONE;
+		ax_mdio_reset(mac_idx);
 		for (phy_addr = 0; phy_addr < 32; phy_addr++) {
-			id1 = ax_mdio_read(mac_idx, clause, phy_addr, 1, 2);
-			id2 = ax_mdio_read(mac_idx, clause, phy_addr, 1, 3);
+			id1 = ax_mdio_read(mac_idx, phy_addr, devad, 2);
+			id2 = ax_mdio_read(mac_idx, phy_addr, devad, 3);
 			phy = ax_phy_match(sp, clause, id1, id2);
 			if (phy) {
 				printf("MDIO Found PHY at addr: 0x%x\n",
