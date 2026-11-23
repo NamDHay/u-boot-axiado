@@ -2,9 +2,12 @@ ccflags-$(CONFIG_CMD_AX_DIAG) += \
 	$(addprefix -I,$(shell find $(srctree)/cmd/diag -type d))
 
 obj-y						+= adc/ax_adc.o
-obj-$(CONFIG_INNO_ADC) 		+= adc/inno_saradc.o
+obj-$(CONFIG_INNO_SARADC)	+= adc/inno_saradc.o
+obj-$(CONFIG_INNO_TSADC)	+= adc/inno_tsadc.o
 
 # obj-y						+= can/ax_can.o
+
+obj-$(CONFIG_CMD_AX_EEPROM)	+= eeprom/ax_eeprom.o
 
 obj-y						+= emmc/ax_emmc.o
 obj-$(CONFIG_ARASAN_SDHCI) 	+= emmc/arasan_sdhci.o emmc/arasan_sdhci_hs.o
@@ -40,7 +43,7 @@ obj-y						+= mailbox/ax_mailbox.o
 obj-$(CONFIG_AXIADO_MBOX) 	+= mailbox/axiado_mailbox.o
 
 obj-$(CONFIG_CMD_AX_PCIE) 	+= pcie/ax_pcie.o
-obj-$(CONFIG_INNO_PCIE) 	+= pcie/axiado_pcie.o pcie/axiado_pcie_ep.o
+obj-$(CONFIG_RAMBUS_PCIE) 	+= pcie/axiado_pcie.o pcie/axiado_pcie_ep.o
 
 obj-$(CONFIG_CMD_AX_NVME) 	+= nvme/ax_nvme.o
 

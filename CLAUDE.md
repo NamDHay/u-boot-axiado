@@ -41,6 +41,17 @@ The code has three layers. Every directory under `cmd/diag` is on the include pa
    - **Abort/timeout** (`CONFIG_CMD_AX_DIAG_ABORT`): a cyclic hook checks Ctrl+C and the testcase timeout, then `longjmp`s back to the runner. It only fires from code that calls `udelay`/`mdelay`/`schedule()`, so a tight register-poll loop without a delay can't be aborted.
    - Limits: `DIAG_MAX_GROUP` = 32 groups, `DIAG_MAX_TEST` = 32 testcases per group.
 
+### Loop, timeout and Ctrl+C rules
+
+Every wait in `cmd/diag` must be able to end. A hung board can only be recovered by a reset, and the diag record then reports `CRASH`.
+
+- **HAL (`hal/<ip>/`): every poll needs a timeout.** Do not write `while (readl(...) & BIT)`, `while (1)` or `do { } while (reg)` without a bound. Prefer `<linux/iopoll.h>`: `readl_poll_sleep_timeout(addr, val, cond, sleep_us, timeout_us)`, or `read_poll_timeout(op, val, cond, sleep_us, timeout_us, args...)` for `readb`/`readw` or a custom op. They return `-ETIMEDOUT`. On failure, `printf` the register name and the value read. Only hand-roll a `get_timer` loop when the iopoll macros do not fit.
+- **Always pass a non-zero `sleep_us`.** `readl_poll_timeout()`/`readb_poll_timeout()` use `sleep_us = 0` and never call `udelay`. The diag runner's abort/timeout hook fires only from `udelay`/`mdelay`/`schedule()`, so such a loop cannot be aborted. Use the `_sleep_` variant or `read_poll_timeout()` with a real sleep.
+- **HAL: no Ctrl+C (`ctrlc()`) checks.** The HAL is also called from `ax_diag` testcases, so only the timeout ends a stuck wait there.
+- **A "drain/flush" loop must change the state it waits on.** For example, an RX FIFO level only drops when you pop the data register. Waiting on the level alone never ends.
+- **`lib_test/<ip>/*_cli.c`: Ctrl+C is allowed only here.** Commands that loop on their own (speed tests, "run until Ctrl+C", responders, `for (;;)` pollers) must check `ctrlc()` on every iteration. They should also accept an optional duration, as `ax_nvme` and `ax_usb_dev` do. A CLI command that only makes one HAL call needs no `ctrlc()`, because the HAL timeout ends it. `ctrlc()` cannot interrupt a call already blocked in the HAL.
+- Keep timeouts as named `#define`s (milliseconds) at the top of the driver, not as magic numbers in the loop.
+
 ### Adding a new IP test
 
 To add an IP test:

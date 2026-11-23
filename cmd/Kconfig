@@ -3101,7 +3101,8 @@ config CMD_AX_DIAG
 	  This command provides access to board diagnostic tests.
 
 if CMD_AX_DIAG
-source "cmd/diag/Kconfig"
+source "cmd/diag/Kconfig.cmd"
+source "cmd/diag/Kconfig.vendor"
 endif
 
 config CMD_EVENT

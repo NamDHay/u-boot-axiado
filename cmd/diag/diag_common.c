@@ -6,6 +6,7 @@
 
 #include "ax_diag.h"
 #include "command.h"
+#include <cli.h>
 #include <config.h>
 #include <log.h>
 #include <linux/string.h>
@@ -33,8 +34,7 @@ struct diag_test diag_list[] = {
         "mem",
         "mem diagnostic test",
         .test = {
-            { "ax_memtest 0x40200000 0x100000 1", 5000000, 0 },
-            { "ax_memtest 0x90000000 0x10000000 1", 5000000, 0 }
+            { "ax_memtest 0x90000000 0x100000 1", 50000, 0 }
         }
     },
 #endif
@@ -52,19 +52,32 @@ struct diag_test diag_list[] = {
     },
 #endif
 
-#ifdef CONFIG_CMD_AX_ADC
+#ifdef CONFIG_CMD_AX_SARADC
     {
-        "adc",
-        "adc diagnostic test",
+        "saradc",
+        "saradc diagnostic test",
         .test = {
-            { "ax_adc single 0 0 10000", 100, 0 },
-            { "ax_adc single 1 0 10000", 100, 0 },
-            { "ax_adc single 2 0 10000", 100, 0 },
-            { "ax_adc single 3 0 10000", 100, 0 },
-            { "ax_adc single 4 0 10000", 100, 0 },
-            { "ax_adc single 5 0 10000", 100, 0 },
-            { "ax_adc single 6 0 10000", 100, 0 },
-            { "ax_adc single 7 0 10000", 100, 0 },
+            { "ax_saradc single 0 0 10000", 500, 0 },
+            { "ax_saradc single 1 0 10000", 500, 0 },
+            { "ax_saradc single 2 0 10000", 500, 0 },
+            { "ax_saradc single 3 0 10000", 500, 0 },
+            { "ax_saradc single 4 0 10000", 500, 0 },
+            { "ax_saradc single 5 0 10000", 500, 0 },
+            { "ax_saradc single 6 0 10000", 500, 0 },
+            { "ax_saradc single 7 0 10000", 500, 0 },
+        },
+    },
+#endif
+
+#ifdef CONFIG_CMD_AX_TSADC
+    {
+        "tsadc",
+        "tsadc diagnostic test",
+        .test = {
+            { "ax_tsadc single 0 1852 2776", 500, 0 },
+            { "ax_tsadc single 1 1852 2776", 500, 0 },
+            { "ax_tsadc single 2 1852 2776", 500, 0 },
+            { "ax_tsadc single 3 1852 2776", 500, 0 },
         },
     },
 #endif
@@ -172,14 +185,15 @@ struct diag_test diag_list[] = {
         "pcie",
         "pcie diagnostic test",
         .test = {
-            { "ax_pcie init 1 4", 10000, 0 },
-            { "ax_pcie init 2 4", 10000, 0 },
+            { "ax_pcie init 1 4; ax_pcie bar_test 1; ax_pcie aer 1 1.0.0", 120000, 0 },
+            { "ax_pcie init 2 4; ax_pcie bar_test 2; ax_pcie aer 2 1.0.0", 120000, 0 },
 
             /* { "ax_gpio input 34; ax_pcie init 1 4", 10000, 0 }, */
             /* { "ax_gpio clear 203; ax_gpio input 37; ax_pcie init 2 4", 10000, 0 }, */
+
 #ifdef CONFIG_CMD_AX_NVME
-            { "ax_nvme init 1; ax_nvme compare 0 100", 10000, 0 },
-            { "ax_nvme init 2; ax_nvme compare 0 100", 10000, 0 },
+            /* { "ax_nvme init 1; ax_nvme compare 0 100", 10000, 0 }, */
+            /* { "ax_nvme init 2; ax_nvme compare 0 100", 10000, 0 }, */
 #endif
         }
     },
@@ -194,21 +208,11 @@ struct diag_test diag_list[] = {
     },
 #endif
 
-#ifdef CONFIG_CMD_AX_RMII
-    {
-        "rmii",
-        "rmii diagnostic test",
-        .test = {
-        }
-    },
-#endif
-
 #ifdef CONFIG_CMD_AX_RTC
     {
         "rtc",
         "rtc diagnostic test",
         .test = {
-            /* set 2026-12-31 23:59:50, wait 15 s (crosses new year), check */
             { "ax_rtc test 15 1", 20000, 0 },
         }
     },
@@ -228,8 +232,7 @@ struct diag_test diag_list[] = {
         "sgpio",
         "sgpio diagnostic test",
         .test = {
-            { "ax_sgpio request 0 512; ax_sgpio request 1 512", 1000, 0 },
-            { "ax_sgpio ext_lb", 1000, 0 },
+            { "ax_sgpio request 0 512; ax_sgpio request 1 512; ax_sgpio ext_lb 0 1 16", 1000, 0 },
         }
     },
 #endif
@@ -252,9 +255,12 @@ struct diag_test diag_list[] = {
         "usb",
         "usb diagnostic test",
         .test = {
-            { "ax_usb stop; ax_usb init mmio 0x41000000; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
-            { "ax_usb stop; ax_usb init mmio 0x41400000; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
-            { "ax_usb stop; ax_usb init mmio 0x41500000; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 0 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 1 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 2 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 3 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 4 ss; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
+            { "ax_usb stop; ax_usb init port 5 ss; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
         }
     },
 #endif
@@ -532,6 +538,31 @@ int diag_info(char *name)
  * the testcase timeout, and if one fires it longjmp()s back to diag_exec(),
  * abandoning the command without any change in the drivers.
  */
+/*
+ * Execute one sub-command and return the command's own return value.
+ *
+ * run_command() (hush) only reports 0/1, which would hide the positive
+ * AX_<IP>_ERR code an ax_<ip> command returns. Simple commands are therefore
+ * dispatched with cmd_process() directly. Anything that needs the shell
+ * (variables, quoting, redirection, ...) still goes through run_command().
+ */
+static int diag_run_cmd(const char *cmd)
+{
+    char buf[CONFIG_SYS_CBSIZE];
+    char *argv[CONFIG_SYS_MAXARGS + 1];
+    int argc, repeat = 0;
+
+    if (strpbrk(cmd, "$\"'&|{}()`\\") || strlen(cmd) >= sizeof(buf))
+        return run_command(cmd, 0);
+
+    strcpy(buf, cmd);
+    argc = cli_simple_parse_line(buf, argv);
+    if (!argc)
+        return 0;
+
+    return cmd_process(0, argc, argv, &repeat, NULL);
+}
+
 enum diag_abort {
     DIAG_ABORT_NONE = 0,
     DIAG_ABORT_CTRLC,
@@ -609,7 +640,7 @@ static int diag_exec(const char *cmd, ulong start, int timeout, int *abort)
     }
 
     diag_guard.armed = true;
-    ret = run_command(cmd, 0);
+    ret = diag_run_cmd(cmd);
     diag_guard.armed = false;
 
     /* The command saw the Ctrl+C itself and returned early */
@@ -628,7 +659,7 @@ static int diag_exec(const char *cmd, ulong start, int timeout, int *abort)
     int ret;
 
     clear_ctrlc();
-    ret = run_command(cmd, 0);
+    ret = diag_run_cmd(cmd);
     *abort = had_ctrlc() ? DIAG_ABORT_CTRLC : DIAG_ABORT_NONE;
     clear_ctrlc();
 

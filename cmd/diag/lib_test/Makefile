@@ -1,7 +1,9 @@
 ccflags-$(CONFIG_CMD_AX_DIAG) += \
 	$(addprefix -I,$(shell find $(srctree)/cmd/diag -type d))
 
-obj-$(CONFIG_CMD_AX_ADC) 	+= adc/adc_cli.o
+obj-$(CONFIG_CMD_AX_SARADC) += adc/saradc_cli.o
+
+obj-$(CONFIG_CMD_AX_TSADC) 	+= adc/tsadc_cli.o
 
 obj-$(CONFIG_CMD_AX_EMMC) 	+= emmc/emmc_cli.o
 
@@ -19,7 +21,8 @@ obj-$(CONFIG_CMD_AX_TSENS) 	+= temp_sensor/tmp_cli.o
 obj-$(CONFIG_CMD_AX_VSENS) 	+= ina_sensor/ina_cli.o
 
 obj-$(CONFIG_CMD_AX_JTAG) 	+= jtag/jtag_cli.o jtag/jtag_dap.o jtag/m0.o \
-				   jtag/armv8_dbg.o jtag/r52.o jtag/a53.o
+				   jtag/armv8_dbg.o jtag/r52.o jtag/a53.o \
+				   jtag/a35.o
 
 obj-$(CONFIG_CMD_AX_LTPI) 	+= ltpi/ltpi_cli.o
 
@@ -27,7 +30,7 @@ obj-$(CONFIG_CMD_AX_MBX) 	+= mailbox/mbox_cli.o
 
 obj-$(CONFIG_CMD_AX_MEM) 	+= mem/mem_cli.o
 
-obj-$(CONFIG_CMD_AX_PCIE) 	+= pcie/pcie_cli.o pcie/pcie_ep_cli.o
+obj-$(CONFIG_CMD_AX_PCIE) 	+= pcie/pcie_cli.o
 obj-$(CONFIG_CMD_AX_NVME) 	+= nvme/nvme_cli.o
 obj-$(CONFIG_CMD_AX_E1000) 	+= e1000/e1000_cli.o
 
