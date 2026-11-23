@@ -15,6 +15,45 @@
 
 static const char *const spd_str[] = { "?", "FS", "LS", "HS", "SS", "SS+" };
 
+/* Parse "ls|fs|hs|ss|ssp" into the xHCI speed id used by ax_usb_info.speed */
+static int usb_parse_speed(const char *s)
+{
+	if (!strcmp(s, "fs"))
+		return 1;
+	if (!strcmp(s, "ls"))
+		return 2;
+	if (!strcmp(s, "hs"))
+		return 3;
+	if (!strcmp(s, "ss"))
+		return 4;
+	if (!strcmp(s, "ssp") || !strcmp(s, "ss+"))
+		return 5;
+	return -EINVAL;
+}
+
+/* Verify every enumerated device reached the expected speed. */
+static int usb_check_speed(int expect)
+{
+	struct ax_usb_info in;
+	int i, n = ax_usb_dev_count(), bad = 0;
+
+	if (!n) {
+		printf("usb: no device, expected speed %s\n", spd_str[expect]);
+		return -ENODEV;
+	}
+	for (i = 0; i < n; i++) {
+		if (ax_usb_dev_info(i, &in))
+			continue;
+		if (in.speed != expect) {
+			printf("usb: dev %d port %u speed mismatch: current %s, expected %s\n",
+			       i, in.port, spd_str[in.speed < 6 ? in.speed : 0],
+			       spd_str[expect]);
+			bad++;
+		}
+	}
+	return bad ? -EPROTO : 0;
+}
+
 static int do_info(void)
 {
 	struct ax_usb_info in;
@@ -309,11 +348,17 @@ static int do_ax_usb(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv
 		return CMD_RET_USAGE;
 
 	if (!strcmp(argv[1], "init")) {
-		if (argc > 2 && !strcmp(argv[2], "mmio")) {
-			if (argc < 4)
+		int expect = 0;
+
+		if (argc > 2 && !strcmp(argv[2], "port")) {
+			if (argc < 5)
 				return CMD_RET_USAGE;
-			ret = ax_usb_init_mmio(hextoul(argv[3], NULL),
-					       argc > 4 ? hextoul(argv[4], NULL) : 0);
+			expect = usb_parse_speed(argv[4]);
+			if (expect < 0) {
+				printf("bad speed '%s' (ls|fs|hs|ss|ssp)\n", argv[4]);
+				return CMD_RET_USAGE;
+			}
+			ret = ax_usb_init_port(hextoul(argv[3], NULL));
 		} else {
 			int ai = (argc > 2 && !strcmp(argv[2], "pcie")) ? 3 : 2;
 			u8 port = argc > ai ? hextoul(argv[ai], NULL) : 0;
@@ -325,6 +370,8 @@ static int do_ax_usb(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv
 			return CMD_RET_FAILURE;
 		}
 		printf("%d storage device(s)\n", ret);
+		if (expect && usb_check_speed(expect))
+			return CMD_RET_FAILURE;
 		return CMD_RET_SUCCESS;
 	}
 	if (!strcmp(argv[1], "info"))
@@ -356,15 +403,24 @@ static int do_ax_usb(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv
 
 U_BOOT_CMD(ax_usb, 6, 0, do_ax_usb,
 	   "xHCI mass-storage diag",
-	   "init pcie [port]            - via PCIe RP: probe card, start xHCI, enumerate\n"
-	   "ax_usb init mmio <base>     - local MMIO, no PCIe\n"
-	   "ax_usb info                       - list storage devices\n"
+	   "init port <n> <speed>\n"
+	   "    - local xHCI port n (MMIO base 0x41000000 + n * 1 MiB), enumerate\n"
+	   "      speed = ls|fs|hs|ss|ssp: logs current vs expected speed and\n"
+	   "      fails if a device did not reach it\n"
+	   "ax_usb init [pcie] [port]\n"
+	   "    - via PCIe root port: probe card, start xHCI, enumerate\n"
+	   "ax_usb info\n"
+	   "    - list storage devices (vendor, port, speed, size)\n"
 	   "ax_usb read  <dev> <addr> <lba> <cnt>\n"
 	   "ax_usb write <dev> <addr> <lba> <cnt>\n"
-	   "ax_usb erase <dev> <lba> <cnt>    - writes zeroes\n"
-	   "ax_usb compare <dev> <lba> <cnt>\n"
-       "    - Write, read back and compare every byte (DESTRUCTIVE)\n"
-       "ax_usb speed <lba> <blocks> [duration_s]\n"
-       "    - Continuous USB read/write speed test (default 60s)\n"
-       "    - duration_s=0 runs until Ctrl-C (DESTRUCTIVE)\n"
-	   "ax_usb stop");
+	   "    - transfer <cnt> blocks between device and RAM <addr> (hex)\n"
+	   "ax_usb erase <dev> <lba> <cnt>\n"
+	   "    - write zeroes (DESTRUCTIVE)\n"
+	   "ax_usb compare <dev> <addr> <lba> <cnt>\n"
+	   "    - write pattern, read back and compare every byte (DESTRUCTIVE)\n"
+	   "ax_usb speed <dev> <addr> <lba> <cnt>\n"
+	   "    - continuous write speed test, 60 s or Ctrl-C (DESTRUCTIVE)\n"
+	   "ax_usb stop\n"
+	   "    - stop the controller\n"
+	   "\n"
+	   "Numbers are hex. Example: ax_usb init port 0 ss");

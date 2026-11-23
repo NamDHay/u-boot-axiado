@@ -65,7 +65,6 @@
 /* ---- Root-port bring-up timing / windows (added) ---- */
 #define PCIE_PERST_ASSERT_MS        100   /* Tperst: hold PERST# asserted   */
 #define PCIE_POST_LINK_DELAY_MS     100   /* spec: wait 100ms after link up */
-#define PCIE_EP_READY_TIMEOUT_MS    5000  /* CRS / slow SSDs                */
 #define AXIADO_PCIE_ECAM_SIZE       0x10000000ULL /* 256 buses * 1 MiB      */
 
 #define AXI_FUNC_ADDR 0x000003a0

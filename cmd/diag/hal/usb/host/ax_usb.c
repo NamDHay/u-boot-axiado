@@ -2,6 +2,8 @@
 /* Thin API over the xHCI driver (PCIe card or local MMIO) + USB mass storage */
 #include <mapmem.h>
 #include "ax_usb.h"
+#include <linux/sizes.h>
+#include "ax_diag.h"
 #include "xhci.h"
 
 #define XHCI_MMIO_MAP_SIZE	0x10000
@@ -102,6 +104,11 @@ int ax_usb_init_mmio(ulong base, u64 dma_off)
 	g_pcie = false;
 
 	return usb_start();
+}
+
+int ax_usb_init_port(u8 port)
+{
+	return ax_usb_init_mmio(AX3000_CSR_BASE_ADRS_USB2P0_0 + (ulong)port * SZ_1M, 0);
 }
 
 void ax_usb_stop(void)

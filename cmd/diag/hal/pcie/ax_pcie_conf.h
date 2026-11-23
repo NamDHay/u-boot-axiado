@@ -11,6 +11,7 @@
 #include <linux/bitops.h>
 #include <pci.h>
 
+#define PCIE_EP_READY_TIMEOUT_MS    100
 #define PCI_MAX_PCI_DEVICES	32
 #define PCI_MAX_PCI_FUNCTIONS	8
 #define PCI_NUM_INTX	4
@@ -57,6 +58,9 @@ enum pci_ep_irq_type {
 #define PCI_CFG_SUBSYS_VENDOR_ID       0x2c
 #define PCI_CFG_SUBSYS_ID               0x2e
 #define PCI_CFG_EXP_ROM                0x30
+#define PCI_CFG_EXP_ROM_BRIDGE         0x38
+#define PCI_EXP_ROM_ADDR_MASK          0xfffff800
+#define PCI_EXP_ROM_ENABLE             0x00000001
 #define PCI_CFG_CAP_PTR                0x34
 #define PCI_CFG_MEM_BASE_LIMIT         0x20   /* Type-1: mem base [15:0], mem limit [31:16] */
 #define PCI_CFG_INT_LINE               0x3c
@@ -450,6 +454,14 @@ void ax_pcie_reset_bar_pool(int port);
 struct ax_pcie_bar;
 int ax_pcie_get_ep_bar(int port, u8 bus, u8 dev, u8 func, int index,
 		       struct ax_pcie_bar *bar);
+
+struct ax_pcie_exp_rom {
+	u32 addr;	/* bus address, 0 if not assigned */
+	u32 size;	/* 0 if the function has no expansion ROM */
+	bool enabled;
+};
+int ax_pcie_get_exp_rom(int port, u8 bus, u8 dev, u8 func,
+			struct ax_pcie_exp_rom *rom);
 
 void ax_pcie_print_header(int port, u8 bus, u8 dev, u8 func);
 void ax_pcie_print_capabilities(int port, u8 bus, u8 dev, u8 func);

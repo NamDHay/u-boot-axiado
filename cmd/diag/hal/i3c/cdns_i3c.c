@@ -156,6 +156,23 @@ static void cdns_i3c_flush_queue(uint bus)
 	setbits_le32(base + CTRL, CTRL_DEV_EN); /* enable controller */
 }
 
+static int cdns_i3c_cmdr_err(u32 cmd_err)
+{
+    switch (cmd_err) {
+    case CMDR_NACK_RESP:
+        return -AX_I3C_ERR_NACK;
+    case CMDR_DDR_PARITY_ERROR:
+        return -AX_I3C_ERR_PARITY;
+    case CMDR_DDR_RX_FIFO_OVF:
+    case CMDR_DDR_TX_FIFO_UNF:
+        return -AX_I3C_ERR_FIFO;
+    case CMDR_INVALID_DA:
+        return -AX_I3C_ERR_INVALID_PARAM;
+    default:
+        return -AX_I3C_ERR_BUS;
+    }
+}
+
 static int cdns_i3c_cmdr_check_status(u8 bus)
 {
     void __iomem *base = (void __iomem *)i3c_base[bus];
@@ -178,7 +195,7 @@ static int cdns_i3c_cmdr_check_status(u8 bus)
             pr_err("Bytes transfer: "
                     "%d\n",
                     xfer_byte);
-            return -EFAULT;
+            return cdns_i3c_cmdr_err(cmd_err);
         }
         mst_stt_val = readl(base + MST_STATUS0);
     }
@@ -202,7 +219,7 @@ static int cdns_i3c_submit_cmd(u8 bus,
     mdelay(50);
     ret = cdns_i3c_wait(bus, MST_STATUS0_IDLE);
     if (!(ret & (MST_STATUS0_IDLE))) {
-        return -ETIMEDOUT;
+        return -AX_I3C_ERR_TIMEOUT;
     }
 
     return cdns_i3c_cmdr_check_status(bus);
@@ -223,10 +240,10 @@ static int cdns_i3c_init_clock(uint bus,
     uint32_t actual_i3c_freq;
 
     if (bus >= CONFIG_MAX_I2C)
-        return -EINVAL;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     if (!i2c_freq || !i3c_freq)
-        return -EINVAL;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     base = (void __iomem *)i3c_base[bus];
 
@@ -239,7 +256,7 @@ static int cdns_i3c_init_clock(uint bus,
      */
     pres = DIV_ROUND_UP(sysclk_rate, i3c_freq * 4) - 1;
     if (pres > PRESCL_CTRL0_I3C_MAX)
-        return -ERANGE;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     actual_i3c_freq =
         sysclk_rate / ((pres + 1) * 4);
@@ -253,7 +270,7 @@ static int cdns_i3c_init_clock(uint bus,
     pres = (sysclk_rate / (i2c_freq * 5)) - 1;
 
     if (pres > PRESCL_CTRL0_I2C_MAX)
-        return -ERANGE;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     actual_i2c_freq =
         sysclk_rate / ((pres + 1) * 5);
@@ -295,7 +312,12 @@ static int cdns_i3c_bus_init(u8 bus)
 {
     int ret;
     char name[5];
-    void __iomem *base = (void __iomem *)i3c_base[bus];
+    void __iomem *base;
+
+    if (bus >= CONFIG_MAX_I2C)
+        return -AX_I3C_ERR_INVALID_PARAM;
+
+    base = (void __iomem *)i3c_base[bus];
     sprintf(name, "I3C%d", bus);
 
     /* Request bypass mode and Pin mux */
@@ -303,7 +325,7 @@ static int cdns_i3c_bus_init(u8 bus)
     
 	if (readl(base + DEV_ID) != DEV_ID_I3C_MASTER) {
         printf("%s:%p %x\n", name, base, readl(base + DEV_ID));
-		return -EINVAL;
+		return -AX_I3C_ERR_INIT;
 	}
 
     clrbits_le32(base + CTRL, CTRL_DEV_EN);
@@ -409,13 +431,13 @@ static int cdns_i3c_read(u8 bus, uint slv_addr, uint reg, uint len, u8 *buf)
     int ret;
 
     if (bus >= CONFIG_MAX_I2C || !buf || !len)
-        return -EINVAL;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     base = (void __iomem *)i3c_base[bus];
 
     ret = cdns_i3c_wait(bus, MST_STATUS0_IDLE);
     if (!(ret & (MST_STATUS0_IDLE))) {
-        return -ETIMEDOUT;
+        return -AX_I3C_ERR_TIMEOUT;
     }
     cdns_i3c_flush_queue(bus);
 
@@ -444,13 +466,13 @@ static int cdns_i3c_write(u8 bus, uint slv_addr, uint reg, uint len, u8 *buf)
     int ret;
 
     if (bus >= CONFIG_MAX_I2C || !buf || !len)
-        return -EINVAL;
+        return -AX_I3C_ERR_INVALID_PARAM;
 
     base = (void __iomem *)i3c_base[bus];
 
     ret = cdns_i3c_wait(bus, MST_STATUS0_IDLE);
     if (!(ret & (MST_STATUS0_IDLE))) {
-        return -ETIMEDOUT;
+        return -AX_I3C_ERR_TIMEOUT;
     }
     cdns_i3c_flush_queue(bus);
 

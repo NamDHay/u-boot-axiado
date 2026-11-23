@@ -11,6 +11,7 @@
 #include <malloc.h>
 
 #include "ax_i3c.h"
+#include "ax_cmd_ret.h"
 
 
 static int do_ax_i3c_init(struct cmd_tbl *cmdtp, int flag,
@@ -27,9 +28,9 @@ static int do_ax_i3c_init(struct cmd_tbl *cmdtp, int flag,
 
     ret = ax_i3c_bus_init(bus);
     if (ret) {
-        printf("I3C: bus init failed: bus=%u ret=%d\n",
-               bus, ret);
-        return CMD_RET_FAILURE;
+        printf("I3C: bus init failed: bus=%u ret=%d (%s)\n",
+               bus, ret, ax_i3c_err_str(ret));
+        return ax_cmd_ret(ret);
     }
 
     printf("I3C: bus %u initialized\n", bus);
@@ -93,8 +94,8 @@ static int do_ax_i3c_daa(struct cmd_tbl *cmdtp, int flag,
 
     ret = ax_i3c_do_daa(bus);
     if (ret) {
-        printf("I3C: DAA failed: ret=%d\n", ret);
-        return CMD_RET_FAILURE;
+        printf("I3C: DAA failed: ret=%d (%s)\n", ret, ax_i3c_err_str(ret));
+        return ax_cmd_ret(ret);
     }
 
     printf("I3C: DAA completed successfully\n");
@@ -145,11 +146,11 @@ static int do_ax_i3c_read(struct cmd_tbl *cmdtp, int flag,
     ret = ax_i3c_read(bus, slv_addr, reg, len, buf);
     if (ret) {
         printf("I3C%d READ failed: addr=0x%02x reg=0x%x "
-               "len=%u ret=%d\n",
-               bus, slv_addr, reg, len, ret);
+               "len=%u ret=%d (%s)\n",
+               bus, slv_addr, reg, len, ret, ax_i3c_err_str(ret));
 
         free(buf);
-        return CMD_RET_FAILURE;
+        return ax_cmd_ret(ret);
     }
 
     printf("I3C%d READ: addr=0x%02x reg=0x%x len=%u\n",
@@ -210,11 +211,11 @@ static int do_ax_i3c_write(struct cmd_tbl *cmdtp, int flag,
     ret = ax_i3c_write(bus, slv_addr, reg, len, buf);
     if (ret) {
         printf("I3C WRITE failed: addr=0x%02x reg=0x%x "
-               "len=%u ret=%d\n",
-               slv_addr, reg, len, ret);
+               "len=%u ret=%d (%s)\n",
+               slv_addr, reg, len, ret, ax_i3c_err_str(ret));
 
         free(buf);
-        return CMD_RET_FAILURE;
+        return ax_cmd_ret(ret);
     }
 
     printf("I3C WRITE: addr=0x%02x reg=0x%x len=%u\n",

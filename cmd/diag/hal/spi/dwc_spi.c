@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <asm/io.h>
 #include <linux/delay.h>
+#include <linux/iopoll.h>
 #include <time.h>
 
 #include "ax_diag.h"
@@ -73,20 +74,42 @@ static void __iomem *spi_get_base(unsigned int bus)
     }
 }
 
+#define SPI_FLUSH_TIMEOUT_MS	100
+
+/* Return the RX level, popping one entry if there is any (RXFLR only drops on a DR read) */
+static u8 spi_rx_drain_step(void __iomem *base)
+{
+    u8 level = readb(base + RXFLR);
+
+    if (level)
+        (void)readl(base + DR0);
+    return level;
+}
+
 static int spi_flush_fifo(struct spi_ctrl_t *spi)
 {
+    u8 level;
+    int ret;
+
     if (!spi)
         return -EINVAL;
 
-    volatile u8 fifo_count = 0;
+    /* TX FIFO is drained by the shifter; just wait for it */
+    ret = read_poll_timeout(readb, level, level == 0, 10,
+                            SPI_FLUSH_TIMEOUT_MS * 1000,
+                            spi->base + TXFLR);
+    if (ret) {
+        printf("%s - TX FIFO not empty (TXFLR=%u)\n", __func__, level);
+        return ret;
+    }
 
-    do {
-        fifo_count = readb(spi->base + TXFLR);
-    } while (fifo_count != 0);
-
-    do {
-        fifo_count = readb(spi->base + RXFLR);
-    } while (fifo_count != 0);
+    /* RX FIFO only empties when popped */
+    ret = read_poll_timeout(spi_rx_drain_step, level, level == 0, 1,
+                            SPI_FLUSH_TIMEOUT_MS * 1000, spi->base);
+    if (ret) {
+        printf("%s - RX FIFO not empty (RXFLR=%u)\n", __func__, level);
+        return ret;
+    }
 
     return 0;
 }

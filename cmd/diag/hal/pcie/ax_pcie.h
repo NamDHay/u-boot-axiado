@@ -341,4 +341,118 @@ static inline int ax_pcie_set_msi(u8 port, uint func_num, uint interrupt)
 	return pcie.set_msi(port, func_num, interrupt);
 }
 
+
+enum AX_PCIE_ERROR {
+    AX_PCIE_ERR_NONE               = 0,
+
+    /* Controller / PHY */
+    AX_PCIE_ERR_INIT               = 1,
+    AX_PCIE_ERR_RESET              = 2,
+    AX_PCIE_ERR_PHY_INIT           = 3,
+    AX_PCIE_ERR_PHY_PLL            = 4,
+    AX_PCIE_ERR_PHY_STATUS         = 5,
+
+    /* Link */
+    AX_PCIE_ERR_LINK_TIMEOUT       = 6,
+    AX_PCIE_ERR_LINK_DOWN          = 7,
+    AX_PCIE_ERR_LINK_SPEED         = 8,
+    AX_PCIE_ERR_LINK_WIDTH         = 9,
+    AX_PCIE_ERR_LTSSM              = 10,
+
+    /* Configuration / Enumeration */
+    AX_PCIE_ERR_CFG_READ           = 11,
+    AX_PCIE_ERR_CFG_WRITE          = 12,
+    AX_PCIE_ERR_VENDOR_ID          = 13,
+    AX_PCIE_ERR_DEVICE_ID          = 14,
+    AX_PCIE_ERR_CLASS_CODE         = 15,
+    AX_PCIE_ERR_ENUM               = 16,
+    AX_PCIE_ERR_CAPABILITY         = 17,
+
+    /* BAR / Memory */
+    AX_PCIE_ERR_BAR_SIZE           = 18,
+    AX_PCIE_ERR_BAR_TYPE           = 19,
+    AX_PCIE_ERR_BAR_ASSIGN         = 20,
+    AX_PCIE_ERR_BAR_ACCESS         = 21,
+    AX_PCIE_ERR_MEM_READ           = 22,
+    AX_PCIE_ERR_MEM_WRITE          = 23,
+    AX_PCIE_ERR_DATA_MISMATCH      = 24,
+    AX_PCIE_ERR_TIMEOUT            = 25,
+
+    /* Protocol */
+    AX_PCIE_ERR_COMPLETION         = 26,
+    AX_PCIE_ERR_COMPLETION_ABORT   = 27,
+    AX_PCIE_ERR_UNSUPPORTED_REQ    = 28,
+    AX_PCIE_ERR_MALFORMED_TLP      = 29,
+    AX_PCIE_ERR_POISONED_TLP       = 30,
+    AX_PCIE_ERR_ECRC               = 31,
+    AX_PCIE_ERR_AER                = 32,
+    AX_PCIE_ERR_MSI                = 33,
+
+    /* Loopback / DMA */
+    AX_PCIE_ERR_LOOPBACK           = 34,
+    AX_PCIE_ERR_DMA                = 35,
+    AX_PCIE_ERR_DMA_TIMEOUT        = 36,
+    AX_PCIE_ERR_DMA_MISMATCH       = 37,
+
+    /* Generic */
+    AX_PCIE_ERR_INVALID_PARAM      = 38,
+};
+
+/*
+ * HAL ops return 0 on success or a negative AX_PCIE_ERROR code
+ * (-AX_PCIE_ERR_x). ax_pcie_find_cap() returns the (positive) capability
+ * offset on success. The wrappers above return -ENOSYS when the op is
+ * not provided; -EINTR means a CLI loop was aborted with Ctrl+C.
+ */
+static inline const char *ax_pcie_err_str(int err)
+{
+	switch (err < 0 ? -err : err) {
+	case AX_PCIE_ERR_NONE:			return "OK";
+	case AX_PCIE_ERR_INIT:			return "init failed";
+	case AX_PCIE_ERR_RESET:			return "reset failed";
+	case AX_PCIE_ERR_PHY_INIT:		return "PHY init failed";
+	case AX_PCIE_ERR_PHY_PLL:		return "PHY PLL not locked";
+	case AX_PCIE_ERR_PHY_STATUS:		return "PHY status error";
+	case AX_PCIE_ERR_LINK_TIMEOUT:		return "link timeout";
+	case AX_PCIE_ERR_LINK_DOWN:		return "link down";
+	case AX_PCIE_ERR_LINK_SPEED:		return "link speed mismatch";
+	case AX_PCIE_ERR_LINK_WIDTH:		return "link width mismatch";
+	case AX_PCIE_ERR_LTSSM:			return "LTSSM error";
+	case AX_PCIE_ERR_CFG_READ:		return "config read failed";
+	case AX_PCIE_ERR_CFG_WRITE:		return "config write failed";
+	case AX_PCIE_ERR_VENDOR_ID:		return "bad vendor ID";
+	case AX_PCIE_ERR_DEVICE_ID:		return "bad device ID";
+	case AX_PCIE_ERR_CLASS_CODE:		return "bad class code";
+	case AX_PCIE_ERR_ENUM:			return "enumeration failed";
+	case AX_PCIE_ERR_CAPABILITY:		return "capability not found";
+	case AX_PCIE_ERR_BAR_SIZE:		return "BAR size/space error";
+	case AX_PCIE_ERR_BAR_TYPE:		return "unsupported BAR/header type";
+	case AX_PCIE_ERR_BAR_ASSIGN:		return "BAR assign failed";
+	case AX_PCIE_ERR_BAR_ACCESS:		return "BAR/window access error";
+	case AX_PCIE_ERR_MEM_READ:		return "memory read failed";
+	case AX_PCIE_ERR_MEM_WRITE:		return "memory write failed";
+	case AX_PCIE_ERR_DATA_MISMATCH:		return "data mismatch";
+	case AX_PCIE_ERR_TIMEOUT:		return "timeout";
+	case AX_PCIE_ERR_COMPLETION:		return "completion error";
+	case AX_PCIE_ERR_COMPLETION_ABORT:	return "completion abort";
+	case AX_PCIE_ERR_UNSUPPORTED_REQ:	return "unsupported request";
+	case AX_PCIE_ERR_MALFORMED_TLP:		return "malformed TLP";
+	case AX_PCIE_ERR_POISONED_TLP:		return "poisoned TLP";
+	case AX_PCIE_ERR_ECRC:			return "ECRC error";
+	case AX_PCIE_ERR_AER:			return "AER error";
+	case AX_PCIE_ERR_MSI:			return "MSI error";
+	case AX_PCIE_ERR_LOOPBACK:		return "loopback error";
+	case AX_PCIE_ERR_DMA:			return "DMA error";
+	case AX_PCIE_ERR_DMA_TIMEOUT:		return "DMA timeout";
+	case AX_PCIE_ERR_DMA_MISMATCH:		return "DMA data mismatch";
+	case AX_PCIE_ERR_INVALID_PARAM:		return "invalid parameter";
+	default:
+		switch (err) {
+		case -ENOSYS:	return "not supported";
+		case -EINTR:	return "aborted";
+		default:	return "unknown error";
+		}
+	}
+}
+
 #endif /* __PCIE_H */

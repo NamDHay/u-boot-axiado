@@ -110,6 +110,9 @@
 #define FLASH_WRITE_IMAGE_READ_ADDRESS      (AX3000_MEM_BASE_ADRS_DDR_LO + 0x10000000)
 #define FLASH_READ_IMAGE_WRITE_ADDRESS      (AX3000_MEM_BASE_ADRS_DDR_LO + 0x20000000)
 
+/* memtest pattern/read-back buffer size, allocated from the malloc heap */
+#define AX_FLASH_MEMTEST_CHUNK              0x1000U
+
 #define NOR_FLASH_PAGE_SIZE		 0x0100U
 #define NOR_FLASH_SECTOR_SIZE	 0x1000U
 #define NOR_FLASH_BLOCK_SIZE_32K 0x8000U

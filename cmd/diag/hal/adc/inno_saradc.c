@@ -68,7 +68,7 @@ static int ax_saradc_check_channel(int channel)
 {
 	if (channel < 0 || channel >= AX_SARADC_MAX_CHANNELS) {
 		log_err("Invalid ADC channel: %d\n", channel);
-		return -EINVAL;
+		return -AX_ADC_ERR_CHANNEL;
 	}
 
 	return 0;
@@ -78,7 +78,7 @@ static int ax_saradc_check_mask(unsigned int channel_mask)
 {
 	if (!channel_mask || (channel_mask & ~AX_SARADC_ALL_CHANNELS)) {
 		log_err("Invalid ADC channel mask: %#x\n", channel_mask);
-		return -EINVAL;
+		return -AX_ADC_ERR_CHANNEL;
 	}
 
 	return 0;
@@ -109,7 +109,7 @@ static int ax_saradc_enable_channels(unsigned int channel_mask)
 
 	if (!ax_saradc_is_enabled()) {
 		log_err("SARADC initialize failed\n");
-		return -ENODEV;
+		return -AX_ADC_ERR_INIT;
 	}
 
 	return 0;
@@ -125,12 +125,12 @@ static int ax_saradc_convert(int channel, unsigned int *data)
 	reg = readl(base + AX_SARADC_GLOBAL_CTRL);
 	if (!(reg & AX_SARADC_ENABLE)) {
 		log_err("SARADC not initialized\n");
-		return -ENODEV;
+		return -AX_ADC_ERR_INIT;
 	}
 
 	if (!(reg & AX_SARADC_CH_EN_MASK(BIT(channel)))) {
 		log_err("ADC channel %d not started\n", channel);
-		return -EINVAL;
+		return -AX_ADC_ERR_CHANNEL;
 	}
 
 	/* Select the channel and trigger the conversion */
@@ -149,7 +149,7 @@ static int ax_saradc_convert(int channel, unsigned int *data)
 	return 0;
 }
 
-static int ax_saradc_start_channel(int channel)
+static int inno_saradc_start_channel(int channel)
 {
 	int ret;
 
@@ -160,7 +160,7 @@ static int ax_saradc_start_channel(int channel)
 	return ax_saradc_enable_channels(BIT(channel));
 }
 
-static int ax_saradc_start_channels(unsigned int channel_mask)
+static int inno_saradc_start_channels(unsigned int channel_mask)
 {
 	int ret;
 
@@ -171,7 +171,7 @@ static int ax_saradc_start_channels(unsigned int channel_mask)
 	return ax_saradc_enable_channels(channel_mask);
 }
 
-static int ax_saradc_channel_data(int channel, unsigned int *data)
+static int inno_saradc_channel_data(int channel, unsigned int *data)
 {
 	int ret;
 
@@ -190,7 +190,7 @@ static int ax_saradc_channel_data(int channel, unsigned int *data)
  * ascending channel order: data[0] is the lowest channel in the mask.
  * @data must hold hweight32(channel_mask) entries.
  */
-static int ax_saradc_channels_data(unsigned int channel_mask,
+static int inno_saradc_channels_data(unsigned int channel_mask,
 				   unsigned int *data)
 {
 	unsigned int idx = 0;
@@ -218,7 +218,7 @@ static int ax_saradc_channels_data(unsigned int channel_mask,
 }
 
 /* Deselect any channel and power the ADC down (clears ENABLE and CH_EN) */
-static int ax_saradc_stop(void)
+static int inno_saradc_stop(void)
 {
 	void __iomem *base = ax_saradc_base();
 
@@ -228,10 +228,10 @@ static int ax_saradc_stop(void)
 	return 0;
 }
 
-struct ax_adc_ops adc = {
-	.start_channel	= ax_saradc_start_channel,
-	.start_channels	= ax_saradc_start_channels,
-	.channel_data	= ax_saradc_channel_data,
-	.channels_data	= ax_saradc_channels_data,
-	.stop		    = ax_saradc_stop,
+struct ax_adc_ops saradc = {
+	.start_channel	= inno_saradc_start_channel,
+	.start_channels	= inno_saradc_start_channels,
+	.channel_data	= inno_saradc_channel_data,
+	.channels_data	= inno_saradc_channels_data,
+	.stop		    = inno_saradc_stop,
 };

@@ -11,6 +11,7 @@
 #include <malloc.h>
 
 #include "ax_i2c.h"
+#include "ax_cmd_ret.h"
 
 static int do_ax_i2c_speed(struct cmd_tbl *cmdtp, int flag,
                            int argc, char *const argv[])
@@ -28,9 +29,9 @@ static int do_ax_i2c_speed(struct cmd_tbl *cmdtp, int flag,
 
     ret = ax_i2c_set_bus_speed(bus, speed);
     if (ret) {
-        printf("ax_i2c: failed to set speed %u Hz, ret=%d\n",
-               speed, ret);
-        return CMD_RET_FAILURE;
+        printf("ax_i2c: failed to set speed %u Hz, ret=%d (%s)\n",
+               speed, ret, ax_i2c_err_str(ret));
+        return ax_cmd_ret(ret);
     }
 
     printf("I2C_%d speed = %u Hz\n", bus, speed);
@@ -127,10 +128,10 @@ static int do_ax_i2c_read(struct cmd_tbl *cmdtp, int flag,
     ret = ax_i2c_read(bus, addr, reg, len, buf);
     if (ret) {
         printf("I2C_%d read failed: bus_addr=0x%02x reg=0x%x "
-               "len=%u ret=%d\n",
-               bus, addr, reg, len, ret);
+               "len=%u ret=%d (%s)\n",
+               bus, addr, reg, len, ret, ax_i2c_err_str(ret));
         free(buf);
-        return CMD_RET_FAILURE;
+        return ax_cmd_ret(ret);
     }
 
     printf("I2C_%d READ: addr=0x%02x reg=0x%x len=%u\n",
@@ -196,11 +197,11 @@ static int do_ax_i2c_write(struct cmd_tbl *cmdtp, int flag,
     ret = ax_i2c_write(bus, addr, reg, len, buf);
     if (ret) {
         printf("I2C_%d write failed: bus_addr=0x%02x reg=0x%x "
-               "len=%u ret=%d\n",
-               bus, addr, reg, len, ret);
+               "len=%u ret=%d (%s)\n",
+               bus, addr, reg, len, ret, ax_i2c_err_str(ret));
 
         free(buf);
-        return CMD_RET_FAILURE;
+        return ax_cmd_ret(ret);
     }
 
     printf("I2C_%d WRITE: addr=0x%02x reg=0x%x len=%u\n",

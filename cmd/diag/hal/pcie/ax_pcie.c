@@ -112,7 +112,7 @@ static int ax_pcie_load_bar_pool(int port)
 	int i;
 
 	if (!pool)
-		return -EINVAL;
+		return -AX_PCIE_ERR_INVALID_PARAM;
 
 	if (pool->ready)
 		return 0;
@@ -148,7 +148,7 @@ static int ax_pcie_load_bar_pool(int port)
 
 	printf("PCIe port %d: no outbound memory region for BARs\n", port);
 
-	return -ENODEV;
+	return -AX_PCIE_ERR_BAR_ASSIGN;
 }
 
 /*
@@ -185,10 +185,10 @@ static int ax_pcie_alloc_bar(int port, u64 size, bool addr_32bit, u64 *addr)
 
 	/* BAR sizes are always a power of two */
 	if (!size || !addr || (size & (size - 1)))
-		return -EINVAL;
+		return -AX_PCIE_ERR_INVALID_PARAM;
 
 	if (!pool || !pool->ready)
-		return -ENODEV;
+		return -AX_PCIE_ERR_BAR_ASSIGN;
 
 	end = pool->end;
 	if (addr_32bit && end > AX_PCIE_4G)
@@ -197,7 +197,7 @@ static int ax_pcie_alloc_bar(int port, u64 size, bool addr_32bit, u64 *addr)
 	base = ax_pcie_align(pool->next, size);
 
 	if (base + size > end)
-		return -ENOMEM;
+		return -AX_PCIE_ERR_BAR_SIZE;
 
 	*addr = base;
 	pool->next = base + size;
@@ -225,10 +225,10 @@ int ax_pcie_wait_device_ready(int port, u8 bus, u8 dev, u8 func,
 		mdelay(10);
 	} while (get_timer(start) < timeout_ms);
 
-	printf("PCIe %02x:%02x.%x not ready, vendor/device = 0x%08x\n",
-	       bus, dev, func, id);
+	/* printf("PCIe %02x:%02x.%x not ready, vendor/device = 0x%08x\n", */
+	/*        bus, dev, func, id); */
 
-	return -ETIMEDOUT;
+	return -AX_PCIE_ERR_TIMEOUT;
 }
 
 int ax_pcie_find_cap(u8 port, u8 bus, u8 dev, u8 func,
@@ -299,7 +299,7 @@ int ax_pcie_find_cap(u8 port, u8 bus, u8 dev, u8 func,
         }
     }
 
-    return -ENODEV;
+    return -AX_PCIE_ERR_CAPABILITY;
 }
 
 /*
@@ -550,7 +550,7 @@ static int ax_pcie_probe_bar(int port, u8 bus, u8 dev, u8 func,
 	u64 mask;
 
 	if (index < 0 || index >= nbars)
-		return -EINVAL;
+		return -AX_PCIE_ERR_INVALID_PARAM;
 
 	memset(bar, 0, sizeof(*bar));
 	bar->index = index;
@@ -558,7 +558,7 @@ static int ax_pcie_probe_bar(int port, u8 bus, u8 dev, u8 func,
 	if (ax_pcie_cfg_read32(port, bus, dev, func,
 			       PCI_CFG_BAR0 + index * 4,
 			       &orig_lo))
-		return -EIO;
+		return -AX_PCIE_ERR_CFG_READ;
 
 	bar->is_io = orig_lo & PCI_BAR_IO;
 
@@ -578,7 +578,7 @@ static int ax_pcie_probe_bar(int port, u8 bus, u8 dev, u8 func,
 					       PCI_CFG_BAR0 +
 					       (index + 1) * 4,
 					       &orig_hi))
-				return -EIO;
+				return -AX_PCIE_ERR_CFG_READ;
 		}
 	}
 
@@ -590,21 +590,21 @@ static int ax_pcie_probe_bar(int port, u8 bus, u8 dev, u8 func,
 	 */
 	if (ax_pcie_cfg_write(port, bus, dev, func,
 			      PCI_CFG_BAR0 + index * 4, 0xffffffff))
-		return -EIO;
+		return -AX_PCIE_ERR_CFG_WRITE;
 
 	if (bar->is_64bit &&
 	    ax_pcie_cfg_write(port, bus, dev, func,
 			      PCI_CFG_BAR0 + (index + 1) * 4, 0xffffffff))
-		return -EIO;
+		return -AX_PCIE_ERR_CFG_WRITE;
 
 	if (ax_pcie_cfg_read32(port, bus, dev, func,
 			       PCI_CFG_BAR0 + index * 4, &mask_lo))
-		return -EIO;
+		return -AX_PCIE_ERR_CFG_READ;
 
 	if (bar->is_64bit &&
 	    ax_pcie_cfg_read32(port, bus, dev, func,
 			       PCI_CFG_BAR0 + (index + 1) * 4, &mask_hi))
-		return -EIO;
+		return -AX_PCIE_ERR_CFG_READ;
 
 	/* Restore BAR */
 	ax_pcie_cfg_write(port, bus, dev, func,
@@ -642,11 +642,11 @@ static int ax_pcie_program_bar(int port,
 		return 0;
 
 	if (bar->is_io)
-		return -ENOTSUPP;
+		return -AX_PCIE_ERR_BAR_TYPE;
 
 	/* lower_32_bits() below would silently wrap a 32-bit BAR above 4 GiB */
 	if (!bar->is_64bit && bar->addr + bar->size > AX_PCIE_4G)
-		return -ERANGE;
+		return -AX_PCIE_ERR_BAR_ASSIGN;
 
 	bar_lo = lower_32_bits(bar->addr);
 
@@ -687,6 +687,137 @@ static int ax_pcie_program_bar(int port,
 	return 0;
 }
 
+static u16 ax_pcie_exp_rom_off(u8 header_type)
+{
+	return ((header_type & PCI_HEADER_TYPE_MASK) == PCI_HEADER_TYPE_BRIDGE) ?
+	       PCI_CFG_EXP_ROM_BRIDGE : PCI_CFG_EXP_ROM;
+}
+
+/*
+ * Size the Expansion ROM BAR.  The enable bit stays clear while sizing and
+ * the original register value is restored.  *size is 0 if there is no ROM.
+ */
+static int ax_pcie_size_exp_rom(int port, u8 bus, u8 dev, u8 func, u16 off,
+				u32 *orig, u32 *size)
+{
+	u32 mask;
+	int ret;
+
+	ret = ax_pcie_cfg_read32(port, bus, dev, func, off, orig);
+	if (ret)
+		return ret;
+
+	ret = ax_pcie_cfg_write(port, bus, dev, func, off, PCI_EXP_ROM_ADDR_MASK);
+	if (ret)
+		return ret;
+
+	ret = ax_pcie_cfg_read32(port, bus, dev, func, off, &mask);
+	ax_pcie_cfg_write(port, bus, dev, func, off, *orig);
+	if (ret)
+		return ret;
+
+	mask &= PCI_EXP_ROM_ADDR_MASK;
+	*size = mask ? ~mask + 1 : 0;
+
+	return 0;
+}
+
+/*
+ * Read back the Expansion ROM BAR of a function: size, bus address, enable.
+ * Memory decode is turned off while sizing, like ax_pcie_get_ep_bar().
+ * rom->size is 0 if the function has no ROM.
+ */
+int ax_pcie_get_exp_rom(int port, u8 bus, u8 dev, u8 func,
+			struct ax_pcie_exp_rom *rom)
+{
+	u16 command;
+	u8 header_type;
+	u32 orig, size;
+	u16 off;
+	int ret;
+
+	if (!rom)
+		return -AX_PCIE_ERR_INVALID_PARAM;
+
+	memset(rom, 0, sizeof(*rom));
+
+	ret = ax_pcie_cfg_read8(port, bus, dev, func,
+				PCI_CFG_HEADER_TYPE, &header_type);
+	if (ret)
+		return ret;
+
+	if ((header_type & PCI_HEADER_TYPE_MASK) > PCI_HEADER_TYPE_BRIDGE)
+		return -AX_PCIE_ERR_BAR_TYPE;
+
+	off = ax_pcie_exp_rom_off(header_type);
+
+	ret = ax_pcie_cfg_read16(port, bus, dev, func, PCI_CFG_COMMAND, &command);
+	if (ret)
+		return ret;
+
+	ret = ax_pcie_cfg_write16(port, bus, dev, func, PCI_CFG_COMMAND,
+				  command & ~PCI_COMMAND_MEMORY);
+	if (ret)
+		return ret;
+
+	ret = ax_pcie_size_exp_rom(port, bus, dev, func, off, &orig, &size);
+
+	ax_pcie_cfg_write16(port, bus, dev, func, PCI_CFG_COMMAND, command);
+
+	if (ret)
+		return ret;
+
+	rom->size = size;
+	rom->addr = orig & PCI_EXP_ROM_ADDR_MASK;
+	rom->enabled = orig & PCI_EXP_ROM_ENABLE;
+
+	return 0;
+}
+
+/*
+ * Size, assign and enable the Expansion ROM BAR (type 0: 0x30, type 1: 0x38).
+ *
+ * The ROM BAR is always 32-bit, so it can only be placed below 4 GiB.  If the
+ * pool cannot provide that, the ROM is listed but left disabled.
+ */
+static void ax_pcie_init_exp_rom(int port, u8 bus, u8 dev, u8 func,
+				 u8 header_type)
+{
+	u16 off = ax_pcie_exp_rom_off(header_type);
+	u32 orig, size;
+	u64 addr;
+	int ret;
+
+	if (ax_pcie_size_exp_rom(port, bus, dev, func, off, &orig, &size))
+		return;
+
+	if (!size) {
+		printf("Expansion ROM: none\n");
+		return;
+	}
+
+	printf("Expansion ROM: size 0x%x\n", size);
+
+	/* Re-run on the same function: keep what this pool already handed out */
+	addr = orig & PCI_EXP_ROM_ADDR_MASK;
+	if (!ax_pcie_bar_in_pool(port, addr, size)) {
+		ret = ax_pcie_alloc_bar(port, size, true, &addr);
+		if (ret) {
+			printf("Expansion ROM: does not fit below 4 GiB, left disabled\n");
+			return;
+		}
+	}
+
+	if (ax_pcie_cfg_write(port, bus, dev, func, off,
+			      lower_32_bits(addr) | PCI_EXP_ROM_ENABLE)) {
+		printf("Expansion ROM: failed to enable\n");
+		return;
+	}
+
+	printf("Expansion ROM: addr=0x%llx size=0x%x enabled\n",
+	       (unsigned long long)addr, size);
+}
+
 int ax_pcie_init_ep_bars(int port, u8 bus, u8 dev, u8 func)
 {
 	struct ax_pcie_bar bar;
@@ -716,7 +847,7 @@ int ax_pcie_init_ep_bars(int port, u8 bus, u8 dev, u8 func)
 		nbars = 2;
 		break;
 	default:
-		return -EINVAL;
+		return -AX_PCIE_ERR_BAR_TYPE;
 	}
 
 	/* Find out where BARs may be placed before touching the device */
@@ -789,7 +920,7 @@ int ax_pcie_init_ep_bars(int port, u8 bus, u8 dev, u8 func)
 		}
 
 		ret = ax_pcie_alloc_bar(port, bar.size, !bar.is_64bit, &bar.addr);
-		if (ret == -ENOMEM && !bar.is_64bit) {
+		if (ret == -AX_PCIE_ERR_BAR_SIZE && !bar.is_64bit) {
 			/*
 			 * The pool lives above 4 GiB, so a 32-bit BAR cannot
 			 * be placed in it.  Leave it unassigned rather than
@@ -813,6 +944,8 @@ int ax_pcie_init_ep_bars(int port, u8 bus, u8 dev, u8 func)
 		if (bar.is_64bit)
 			i++;
 	}
+
+	ax_pcie_init_exp_rom(port, bus, dev, func, header_type);
 
 	/*
 	 * Enable MMIO access.
@@ -858,7 +991,7 @@ int ax_pcie_get_ep_bar(int port, u8 bus, u8 dev, u8 func, int index,
 	int ret;
 
 	if (!bar)
-		return -EINVAL;
+		return -AX_PCIE_ERR_INVALID_PARAM;
 
 	ret = ax_pcie_cfg_read8(port, bus, dev, func,
 				PCI_CFG_HEADER_TYPE, &header_type);
@@ -873,11 +1006,11 @@ int ax_pcie_get_ep_bar(int port, u8 bus, u8 dev, u8 func, int index,
 		nbars = 2;
 		break;
 	default:
-		return -EINVAL;
+		return -AX_PCIE_ERR_BAR_TYPE;
 	}
 
 	if (index < 0 || index >= nbars)
-		return -EINVAL;
+		return -AX_PCIE_ERR_INVALID_PARAM;
 
 	ret = ax_pcie_cfg_read16(port, bus, dev, func,
 				 PCI_CFG_COMMAND, &command);
@@ -1035,6 +1168,16 @@ static void ax_pcie_print_header_bdf(int port,
 		    (bar & PCI_BAR_MEM_TYPE_MASK) ==
 		    PCI_BAR_MEM_TYPE_64)
 			i++;
+	}
+
+	if (ax_pcie_cfg_read32(port, bus, dev, func,
+			       ax_pcie_exp_rom_off(header_type), &bar) == 0) {
+		if (bar & PCI_EXP_ROM_ADDR_MASK)
+			printf("\n\tExpansion ROM:  base 0x%08x (%s)\n",
+			       bar & PCI_EXP_ROM_ADDR_MASK,
+			       bar & PCI_EXP_ROM_ENABLE ? "enabled" : "disabled");
+		else
+			printf("\n\tExpansion ROM:  not assigned\n");
 	}
 }
 
@@ -1806,11 +1949,11 @@ static int ax_pcie_msi_calc_mme(u8 nr_vectors, u8 mmc,
     u8 n;
 
     if (!mme || !nr_vectors)
-        return -EINVAL;
+        return -AX_PCIE_ERR_MSI;
 
     /* MSI message count must be a power of two. */
     if (nr_vectors & (nr_vectors - 1))
-        return -EINVAL;
+        return -AX_PCIE_ERR_MSI;
 
     n = nr_vectors;
     while (n > 1) {
@@ -1819,7 +1962,7 @@ static int ax_pcie_msi_calc_mme(u8 nr_vectors, u8 mmc,
     }
 
     if (log2 > mmc)
-        return -EINVAL;
+        return -AX_PCIE_ERR_MSI;
 
     *mme = log2;
     return 0;
@@ -1850,7 +1993,7 @@ int ax_pcie_ep_release_msi(int port, u8 bus, u8 dev, u8 func)
         return ret;
 
     if (ctrl & PCI_MSI_FLAGS_ENABLE)
-        return -EBUSY;
+        return -AX_PCIE_ERR_MSI;
 
     ret = ax_pcie_cfg_read32(port, bus, dev, func,
             msi_cap + PCI_MSI_ADDRESS_LO, &addr_lo);
@@ -1871,7 +2014,7 @@ int ax_pcie_ep_release_msi(int port, u8 bus, u8 dev, u8 func)
         return ret;
 
     if (!addr_lo && !addr_hi)
-        return -ENOENT;
+        return -AX_PCIE_ERR_MSI;
 
     return ax_pcie_release_msi_handle(port,
             ((u64)addr_hi << 32) | addr_lo, data);
@@ -1890,7 +2033,7 @@ int ax_pcie_ep_program_msi(int port, u8 bus, u8 dev, u8 func,
     int ret;
 
     if (!msi)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     /* Find MSI capability */
     ret = ax_pcie_find_cap(port, bus, dev, func,
@@ -1916,7 +2059,7 @@ int ax_pcie_ep_program_msi(int port, u8 bus, u8 dev, u8 func,
      */
     if (ctrl & PCI_MSI_FLAGS_ENABLE) {
         printf("Error: MSI is enabled; disable it first\n");
-        return -EBUSY;
+        return -AX_PCIE_ERR_MSI;
     }
 
     /*
@@ -1927,7 +2070,7 @@ int ax_pcie_ep_program_msi(int port, u8 bus, u8 dev, u8 func,
             upper_32_bits(msi->address)) {
         printf("Error: MSI address 0x%016llx exceeds 32-bit range\n",
                 (unsigned long long)msi->address);
-        return -ERANGE;
+        return -AX_PCIE_ERR_MSI;
     }
 
     /* Extract MMC: Maximum Message Count encoding. */
@@ -1955,7 +2098,7 @@ int ax_pcie_ep_program_msi(int port, u8 bus, u8 dev, u8 func,
             msi->arg,
             nr_vectors);
     if (!ep_msi)
-        return -ENOSPC;
+        return -AX_PCIE_ERR_MSI;
 
     msi->address = ep_msi->address;
     msi->data = ep_msi->data;

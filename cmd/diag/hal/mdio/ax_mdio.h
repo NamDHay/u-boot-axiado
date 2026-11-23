@@ -35,4 +35,3 @@ static inline int ax_mdio_reset(void) {
 static inline int ax_mdio_set_lb(int addr);
 
 #endif /* __MDIO_H */
-

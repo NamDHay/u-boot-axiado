@@ -61,7 +61,17 @@ int axiado_pcie_rom_init(struct axiado_pcie *pcie, enum axiado_pcie_pf func)
     u32 val;
 
     rom_size = pcie->func[func].rom.size;
-    rom_mask = (u64)(~((u64)rom_size - 1));
+    if (rom_size) {
+        /*
+         * The register field is bits [31:11]; the _SET macro shifts the value
+         * up to bit 11, so hand it the mask already shifted down.
+         */
+        rom_mask = (~(rom_size - 1) & 0xFFFFF800) >> 11;
+        printf("PCIe_x%d 1:0:%d Expansion ROM: 0x%010x\n", 
+                pcie->lanes, func, rom_size);
+    } else {
+        rom_mask = 0;
+    }
 
     val = readl(pcie->bridge + REG_PCIE_WINROM_ADRS_OFFSET);
     val = PCIE_WINROM_EXP_ROM_SIZE_MASK_SET(val, rom_mask);
@@ -81,7 +91,7 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
 
     if (!axiado_pcie_validate_bar(bar_num)) {
         printf("Invalid bar number %d\n", bar_num);
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     /* pf bar apeture size must be multiple of 4KB */
@@ -89,7 +99,7 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
     bar_flag = pcie->func[pf].pf[bar_num / 2].flags;
     if ((bar_size % (AXIADO_PAGE_SIZE)) != 0) {
         printf("0x%010lx must be multiple of 4KB\n", bar_size);
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     if (bar_size) {
@@ -115,7 +125,7 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
 
     if ((cur_vf + num_vfs) > MAX_VF) {
         printf("Out of max VF\n");
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     /* vf bar apeture size must be multiple of vf * 4KB */
@@ -123,7 +133,7 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
     bar_flag = pcie->func[pf].vf[bar_num / 2].flags;
     if ((bar_size % (num_vfs * AXIADO_PAGE_SIZE)) != 0) {
         printf("0x%010lx must be multiple of %d * 4KB\n", bar_size, num_vfs);
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     bar_lo = readl(pcie->bridge + REG_PCIE_PEX_DEV2_ADRS_OFFSET);
@@ -298,7 +308,7 @@ axiado_pcie_validate_dma_request(struct axiado_pcie_dma_request *dma_request)
                     (unsigned long)dma_request->dma_source_ptr[0],
                     (unsigned long)dma_request->dma_dest_ptr[0],
                     diff);
-            return -EINVAL;
+            return -AX_PCIE_ERR_INVALID_PARAM;
         }
     }
 
@@ -354,7 +364,7 @@ int axiado_pcie_dma_xfer(struct axiado_pcie *ax_pcie,
             break;
         default:
             printf("Unknown DMA direction\n");
-            return -EINVAL;
+            return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     d_cfg.se_cond = DMA_SE_COND_SET;
@@ -505,7 +515,7 @@ int axiado_pcie_dma_xfer(struct axiado_pcie *ax_pcie,
 
         default:
             printf("Unknown DMA direction\n");
-            return -EINVAL;
+            return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     axiado_pcie_set_dma(ax_pcie, d_cfg, port, dma_request->chan_num,
@@ -522,7 +532,7 @@ int axiado_pcie_dma_xfer(struct axiado_pcie *ax_pcie,
     } while (--timeout);
 
     if (!timeout) {
-        ret = -ETIMEDOUT;
+        ret = -AX_PCIE_ERR_DMA_TIMEOUT;
         goto err;
     }
     __asm__ volatile("dsb sy");
@@ -544,7 +554,7 @@ int axiado_pcie_trigger_msi(u8 port,
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     if (pcie->pcie_x1)
         ext_pf_ctrl_status_adrs_off = REG_PCIE_X1_PF_CTRL_STATUS_ADRS_OFFSET;
@@ -553,12 +563,12 @@ int axiado_pcie_trigger_msi(u8 port,
 
     if (vector_no >= MAX_MSI_ID) {
         printf("ERROR: Invalid MSI ID\n\r");
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     if (pf_num > PCIE_MAX_PF_NUM) {
         printf("ERROR: Invalid Physical Function\n\r");
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     if (pcie->pcie_x1)

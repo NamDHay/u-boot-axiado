@@ -10,6 +10,7 @@
 #include <linux/printk.h>
 #include <time.h>
 #include <linux/delay.h>
+#include <linux/iopoll.h>
 #include <linux/bitmap.h>
 #include <malloc.h>
 #include <linux/log2.h>
@@ -25,6 +26,7 @@
 #define AXIADO_PCIE_NO_RP_INBOUND_ATR 1
 
 #define PCIE_LINKUP_TIMEOUT 10000
+#define PCIE_PLL_POLL_US    100
 #define PCIE_MAX_GEN 0x4
 #define LTSSM_MAX_NUM_STATE 27
 
@@ -127,6 +129,11 @@ static struct axiado_pcie pcie_x1 = {
                     .flags = PCI_BAR_MEM_TYPE_64,
                 }, 
             },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
+                .size = SZ_128K, 
+            },
         },
     },
 };
@@ -184,6 +191,11 @@ static struct axiado_pcie pcie_x2 = {
                     .size = 0x0, 
                 },
             },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
+                .size = SZ_128K, 
+            },
         },
         {
             .is_usb = true,
@@ -202,6 +214,11 @@ static struct axiado_pcie pcie_x2 = {
                 { 
                     .size = 0x0, 
                 },
+            },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
+                .size = SZ_128K, 
             },
         },
         {
@@ -222,6 +239,11 @@ static struct axiado_pcie pcie_x2 = {
                     .size = 0x0, 
                 },
             },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
+                .size = SZ_128K, 
+            },
         },
         {
             .is_usb = true,
@@ -241,6 +263,11 @@ static struct axiado_pcie pcie_x2 = {
                     .size = 0x0, 
                 },
             },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
+                .size = SZ_128K, 
+            },
         },
         {
             .is_usb = true,
@@ -259,6 +286,11 @@ static struct axiado_pcie pcie_x2 = {
                 { 
                     .size = 0x0, 
                 },
+            },
+            .rom = {
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
+                .size = SZ_128K, 
             },
         },
     },
@@ -496,7 +528,7 @@ static int axiado_pcie_cfg_read(int port, u8 bus, u8 dev, u8 func,
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     err = axiado_pcie_map_bus(pcie, bus, dev, func, offset, &address);
     if (err < 0) {
@@ -518,7 +550,7 @@ static int axiado_pcie_cfg_write(int port, u8 bus, u8 dev, u8 func,
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     err = axiado_pcie_map_bus(pcie, bus, dev, func, offset, &address);
     if (err < 0)
@@ -538,17 +570,17 @@ static int axiado_pcie_mem_read(u8 port, u64 offset,
     u32 val;
 
     if (!buf || !len)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     if (offset > (2 * pcie->atr[0].size) ||
             len > (2 * pcie->atr[0].size) - offset) {
         printf("PCIe mem access out of window: off=0x%llx len=%zu\n",
                 (u64)offset, len);
-        return -EINVAL;
+        return -AX_PCIE_ERR_BAR_ACCESS;
     }
 
     addr = (void __iomem *)(pcie->atr[0].phys_start + offset);
@@ -579,17 +611,17 @@ static int axiado_pcie_mem_write(u8 port, u64 offset,
     u32 val;
 
     if (!buf || !len)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     if (offset > (2 * pcie->atr[0].size) ||
             len > (2 * pcie->atr[0].size) - offset) {
         printf("PCIe mem access out of window: off=0x%llx len=%zu\n",
                 (u64)offset, len);
-        return -EINVAL;
+        return -AX_PCIE_ERR_BAR_ACCESS;
     }
 
     addr = (void __iomem *)(pcie->atr[0].phys_start + offset);
@@ -672,7 +704,7 @@ static int axiado_pcie_configure_controller(struct axiado_pcie *pcie)
         csr_pcie_pex_dev_adrs_off = REG_PCIE_PEX_DEV_ADRS_OFFSET;
         csr_base_imask_local_off = REG_PCIE_IMASK_LOCAL_ADRS_OFFSET;
     } else {
-        return -EINVAL;
+        return -AX_PCIE_ERR_INIT;
     }
 
     /* Core configuration should only be modified in reset mode */
@@ -694,11 +726,11 @@ static int axiado_pcie_configure_controller(struct axiado_pcie *pcie)
     /* 0--EP 1--RP */
     if (pcie->is_root_port) {
         val = PCIE_K_SET_PCIE_PORT_TYPE_SET(val, 1);
-        /* Gen supported from Gen2 -> speed */
         val = PCIE_K_SET_LINK_SPEED_SET(val, ((0x1 << (pcie->speed - 1)) - 1));
     } else {
-        /* Don't set target gen for PCIE_EP, keep EP configured at default gen */
+        /* https://axiado-corp.atlassian.net/browse/AXBUGS-2653 */
         val = PCIE_K_SET_PCIE_PORT_TYPE_SET(val, 0);
+        val = PCIE_K_SET_LINK_SPEED_SET(val, ((0x1 << (pcie->speed - 1)) - 1));
     }
 
     if (pcie->pcie_x2) {
@@ -764,7 +796,7 @@ static int axiado_pcie_config_eq_tunning(struct axiado_pcie *pcie)
         csr_base_int_phymac_offset = REG_PCIE_PHYMAC_CFG_ADRS_OFFSET;
         csr_base_int_pcie_pex_spc = REG_PCIE_PEX_SPC_ADRS_OFFSET;
     } else {
-        return -EINVAL;
+        return -AX_PCIE_ERR_PHY_INIT;
     }
 
 #if defined(CONFIG_AXIADO_AX3000) || defined(CONFIG_AXIADO_MK)
@@ -915,25 +947,22 @@ static int axiado_pcie_pll_wait(struct axiado_pcie *pcie, unsigned long timeout_
 {
     u32 val;
     u32 offset;
-    ulong start;
 
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     offset = pcie->pcie_x1 ?
         PCIE_X1_PLL_LOCK_OFFSET :
         PCIE_X2_PLL_LOCK_OFFSET;
 
-    start = get_timer(0);
-    while (get_timer(start) < timeout_ms) {
-        val = readl(pcie->phy + offset);
-        if (val) {
-            return 0;
-        }
-        udelay(100);
+    if (readl_poll_sleep_timeout(pcie->phy + offset, val, val,
+                                 PCIE_PLL_POLL_US, timeout_ms * 1000)) {
+        printf("PCIe PHY PLL lock (offset 0x%x) timeout, val=0x%08x\n",
+               offset, val);
+        return -AX_PCIE_ERR_PHY_PLL;
     }
 
-    return -ETIMEDOUT;
+    return 0;
 }
 
 /*
@@ -949,7 +978,7 @@ static int axiado_pcie_port_check_link(struct axiado_pcie *port, unsigned long t
 
     if (!port) {
         printf("Invalid Arguments passed for Link status check\n");
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     /* wait for L0 - accept whatever speed/width was negotiated */
@@ -972,7 +1001,7 @@ static int axiado_pcie_port_check_link(struct axiado_pcie *port, unsigned long t
         printf("Link x%u DOWN (LTSSM=%s), ignoring\n", port->lanes,
                 ltssm_state < LTSSM_MAX_NUM_STATE ?
                 ltssm_state_char[ltssm_state] : "?");
-        return -ENODEV;
+        return -AX_PCIE_ERR_LINK_DOWN;
     }
 
     /*
@@ -1028,46 +1057,46 @@ static int axiado_pcie_enable_ltssm(struct axiado_pcie *pcie)
 static int axiado_pcie_setup_a2p_atu(struct axiado_pcie *pcie, u8 table_num, u64 src_addr,
         u64 trsl_addr, size_t window_size, int trsl_param)
 {
-        u32 offset = PCIE_ATR_AXI4_SLV0;
-        u32 trsl_mask;
+    u32 offset = PCIE_ATR_AXI4_SLV0;
+    u32 trsl_mask;
 
-        if (table_num >= TABLE_MAX) {
-            printf("%s - Invalid table %d\n", __func__, table_num);
-            return -EINVAL;
-        }
+    if (table_num >= TABLE_MAX) {
+        printf("%s - Invalid table %d\n", __func__, table_num);
+        return -AX_PCIE_ERR_INVALID_PARAM;
+    }
 
-        offset +=  PCIE_ATR_TABLE_OFFSET * table_num;
+    offset +=  PCIE_ATR_TABLE_OFFSET * table_num;
 
-        /* PCIE_ATR_SRC_ADDR_LOW:
-         *   - bit 0: enable entry,
-         *   - bits 1-6: ATR window size: total size in bytes: 2^(ATR_WSIZE + 1)
-         *   - bits 7-11: reserved
-         *   - bits 12-31: start of source address
-         */
-        writel((lower_32_bits(src_addr) & PCIE_ATR_SRC_ADDR_MASK) |
-                ((ilog2(window_size) - 1) << PCIE_ATR_SRC_WIN_SIZE_SHIFT) | 
-                1,
-                pcie->bridge + (offset + PCIE_ATR_SRC_ADDR_LOW));
+    /* PCIE_ATR_SRC_ADDR_LOW:
+     *   - bit 0: enable entry,
+     *   - bits 1-6: ATR window size: total size in bytes: 2^(ATR_WSIZE + 1)
+     *   - bits 7-11: reserved
+     *   - bits 12-31: start of source address
+     */
+    writel((lower_32_bits(src_addr) & PCIE_ATR_SRC_ADDR_MASK) |
+            ((ilog2(window_size) - 1) << PCIE_ATR_SRC_WIN_SIZE_SHIFT) | 
+            1,
+            pcie->bridge + (offset + PCIE_ATR_SRC_ADDR_LOW));
 
-        writel(upper_32_bits(src_addr),
-                pcie->bridge + (offset + PCIE_ATR_SRC_ADDR_HIGH));
+    writel(upper_32_bits(src_addr),
+            pcie->bridge + (offset + PCIE_ATR_SRC_ADDR_HIGH));
 
-        writel((lower_32_bits(trsl_addr) & PCIE_ATR_TRSL_ADDR_MASK),
-                pcie->bridge + (offset + PCIE_ATR_TRSL_ADDR_LOW));
+    writel((lower_32_bits(trsl_addr) & PCIE_ATR_TRSL_ADDR_MASK),
+            pcie->bridge + (offset + PCIE_ATR_TRSL_ADDR_LOW));
 
-        writel(upper_32_bits(trsl_addr),
-                pcie->bridge + (offset + PCIE_ATR_TRSL_ADDR_HIGH));
+    writel(upper_32_bits(trsl_addr),
+            pcie->bridge + (offset + PCIE_ATR_TRSL_ADDR_HIGH));
 
-        writel(trsl_param, pcie->bridge + (offset+PCIE_ATR_TRSL_PARAM));
+    writel(trsl_param, pcie->bridge + (offset+PCIE_ATR_TRSL_PARAM));
 
-        trsl_mask = ~((u64)window_size - 1);
-        writel((uint32_t)(trsl_mask & 0xFFFFFFFF), pcie->bridge + (offset + PCIE_ATR_TRSL_MASK_OFFSET));
-        writel((uint32_t)(((uint64_t)trsl_mask >> 32) & 0xFFFFFFFF),
-                pcie->bridge + (offset + PCIE_ATR_TRSL_MASK_OFFSET + sizeof(uint32_t)));
+    trsl_mask = ~((u64)window_size - 1);
+    writel((uint32_t)(trsl_mask & 0xFFFFFFFF), pcie->bridge + (offset + PCIE_ATR_TRSL_MASK_OFFSET));
+    writel((uint32_t)(((uint64_t)trsl_mask >> 32) & 0xFFFFFFFF),
+            pcie->bridge + (offset + PCIE_ATR_TRSL_MASK_OFFSET + sizeof(uint32_t)));
 
-        printf("A2P entry [table: %d]: 0x%010llx %s 0x%010llx [0x%010llx] (param: %d)\n",
-                table_num, src_addr, (trsl_param & PCIE_ATR_TRSL_DIR) ? "<-" : "->",
-                trsl_addr, (u64)window_size, trsl_param);
+    printf("A2P entry [table: %d]: 0x%010llx %s 0x%010llx [0x%010llx] (param: %d)\n",
+            table_num, src_addr, (trsl_param & PCIE_ATR_TRSL_DIR) ? "<-" : "->",
+            trsl_addr, (u64)window_size, trsl_param);
 
     return 0;
 }
@@ -1080,7 +1109,7 @@ static int axiado_pcie_setup_p2a_atu(struct axiado_pcie *pcie, u8 table_num, u64
 
     if (table_num >= TABLE_MAX) {
         printf("%s - Invalid table %d\n", __func__, table_num);
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     offset +=  PCIE_ATR_TABLE_OFFSET * table_num;
@@ -1119,10 +1148,10 @@ static int axiado_pcie_setup_p2a_atu(struct axiado_pcie *pcie, u8 table_num, u64
     return 0;
 }
 
-static int axiado_pcie_setup_p2a_rom_atu(struct axiado_pcie *pcie, u64 src_addr,
-        u64 trsl_addr, size_t window_size)
+static int axiado_pcie_setup_p2a_rom_atu(struct axiado_pcie *pcie,
+        u32 trsl_addr, size_t window_size)
 {
-    return axiado_pcie_setup_p2a_atu(pcie, TABLE_6, src_addr, trsl_addr, window_size, AXI4_MSTR_NUM_0);
+    return axiado_pcie_setup_p2a_atu(pcie, TABLE_6, 0x0, trsl_addr, window_size, AXI4_MSTR_NUM_0);
 }
 
 static int axiado_pcie_setup_a2p_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
@@ -1206,12 +1235,16 @@ static int axiado_pcie_setup_p2a_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
     return 0;
 }
 
-static int axiado_pcie_setup_p2a_rom_intern_atu(struct axiado_pcie *pcie, u8 pf_num, u64 src_addr,
-        u64 trsl_addr, size_t exp_rom_size)
+static int axiado_pcie_setup_p2a_rom_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
+        u64 rom_dst_addr, size_t exp_rom_size)
 {
     u32 val;
     u32 single_pf_cfg_adrs_size;
     u32 single_pf_base_adrs_size;
+
+    /* No expansion ROM configured for this function */
+    if (!exp_rom_size)
+        return 0;
 
     writel(0x1, pcie->bridge + PCIE_ATR_PCIE_WIN0_TAB6);
 
@@ -1223,13 +1256,13 @@ static int axiado_pcie_setup_p2a_rom_intern_atu(struct axiado_pcie *pcie, u8 pf_
     val = readl(pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_CONFIG_ADRS_OFFSET + single_pf_cfg_adrs_size * pf_num);
     val = EXT_PCIE_X2_IATU_PF_CONFIG_ENABLE_SET(val, 0x1);
-    val = EXT_PCIE_X2_IATU_PF_CONFIG_BASE_ADDR_SIZE_SET(val, exp_rom_size - 1);
+    val = EXT_PCIE_X2_IATU_PF_CONFIG_BASE_ADDR_SIZE_SET(val, ilog2(exp_rom_size));
     writel(val, pcie->ext + REG_PCIE_X2_IATU_PF0_ROM_EXP_CONFIG_ADRS_OFFSET +
             single_pf_cfg_adrs_size * pf_num);
 
     val = readl(pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_BASE_ADRS_OFFSET + single_pf_base_adrs_size * pf_num);
-    val = EXT_PCIE_X2_IATU_PF_BASE_ADDR_SET(val, (trsl_addr & 0xFFFFF000) >> 12);
+    val = EXT_PCIE_X2_IATU_PF_BASE_ADDR_SET(val, (rom_dst_addr & 0xFFFFF000) >> 12);
     writel(val, pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_BASE_ADRS_OFFSET + single_pf_base_adrs_size * pf_num);
 
@@ -1277,7 +1310,6 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
                             (u64)pcie->func[pf].pf[bar/2].size,
                             (u64)pcie->func[pf].vf[bar/2].phys_start,
                             (u64)pcie->func[pf].vf[bar/2].size);
-
                 } else {
                     axiado_pcie_setup_p2a_atu(pcie, bar,
                             (u64)0x0,
@@ -1287,7 +1319,16 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
                 }
             }
 
-            /* axiado_pcie_rom_init(pcie, pf); */
+            axiado_pcie_rom_init(pcie, pf);
+            if (pcie->using_iatu) {
+                axiado_pcie_setup_p2a_rom_intern_atu(pcie, pf,
+                        (u64)pcie->func[pf].rom.phys_start,
+                        (u64)pcie->func[pf].rom.size);
+            } else {
+                axiado_pcie_setup_p2a_rom_atu(pcie,
+                        (u64)pcie->func[pf].rom.phys_start,
+                        (u64)pcie->func[pf].rom.size);
+            }
 
             axiado_pcie_axi_clr(pcie);
         }
@@ -1395,12 +1436,6 @@ static void axiado_pcie_irq_quiesce(struct axiado_pcie *pcie)
 static void axiado_pcie_pf_irq_handle(void *arg)
 {
     struct axiado_pcie *pcie = arg;
-    /* u32 val; */
-    /* val = readl(pcie->bar[0].phys_start + 0x14); */
-    /* writel(0xFFFFFFFF, pcie->bar[0].phys_start + 0x4); */
-    /* writel(BIT(29) | BIT(30) | BIT(31), pcie->bar[0].phys_start + 0x14); */
-    /* printf("USB Status 0x%x\n", val); */
-    axiado_pcie_trigger_msi(pcie->lanes, 0, 0);
 }
 
 static int ax_pcie_irq_init(struct axiado_pcie *pcie)
@@ -1534,11 +1569,11 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     if (speed > PCIE_MAX_GEN) {
         printf("Invalid PCIe Gen\n");
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
     pcie->is_root_port = controller_mode;
@@ -1662,14 +1697,6 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
         val = PCIE_TYPE1_SUB_BUS_SET(val, 0xFF);  // Subordinary bus num
         axiado_pcie_cfg_write(port, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, val);
 
-        /* SSDs answer CRS / all-ones for a while: poll until they respond */
-        ret = ax_pcie_wait_device_ready(port, 0x1, 0x0, 0x0,
-                PCIE_EP_READY_TIMEOUT_MS);
-        if (ret) {
-            printf("Device behind port x%d does not answer config reads (%d)\n",
-                    pcie->lanes, ret);
-            return -ENODEV;
-        }
         ax_pcie_irq_init(pcie);
     } else {
     }
@@ -1732,14 +1759,14 @@ static int axiado_pcie_debug_print(u8 port)
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     axiado_pcie_dump_atr(pcie);
 
     if (!is_port_pll_locked(pcie)) {
         printf("PLL is not locked for port x%d, ignoring\n",
                 pcie->lanes);
-        return -ENOLINK;
+        return -AX_PCIE_ERR_PHY_PLL;
     }
     printf("PLL Locked for port x%d\n", pcie->lanes);
 
@@ -1764,11 +1791,11 @@ int axiado_pcie_get_regions(u8 port,
     struct axiado_pcie *pcie;
 
     if (!regions || !region_cnt)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     *regions = pcie->atr;
     *region_cnt = ARRAY_SIZE(pcie->atr);
@@ -1877,7 +1904,7 @@ int axiado_pcie_release_msi_handle(u8 port, u64 address, u16 data)
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
-        return -EINVAL;
+        return -AX_PCIE_ERR_INVALID_PARAM;
 
     for (vec = 0; vec < INT_PCI_MSI_NR; vec++) {
         msi = &pcie->msi[vec];
@@ -1898,7 +1925,7 @@ int axiado_pcie_release_msi_handle(u8 port, u64 address, u16 data)
         return 0;
     }
 
-    return -ENOENT;
+    return -AX_PCIE_ERR_MSI;
 }
 
 struct ax_pcie_ops pcie = {

@@ -9,4 +9,5 @@
 
 #include "ax_adc.h"
 
-__weak struct ax_adc_ops adc;
+__weak struct ax_adc_ops saradc;
+__weak struct ax_adc_ops tsadc;

@@ -5,6 +5,7 @@
  */
 
 #include <command.h>
+#include <malloc.h>
 #include <dm.h>
 #include <errno.h>
 #include <time.h>
@@ -19,17 +20,12 @@
 #include "ax_nvme.h"
 
 /*
- * NVMe test buffer.
- *
- * Must be:
- * - Reserved from other firmware components.
- * - Accessible by CPU and NVMe PCIe DMA.
- * - Identity-mapped: CPU address == PCIe bus address.
- *
- * Existing NVMe queues occupy 0x90000000 - 0x90005fff.
+ * NVMe test buffer: allocated from the U-Boot heap at init (CPU address ==
+ * PCIe bus address). The size is the largest of 256 KiB halving down to
+ * NVME_TEST_BUF_MIN that the heap can satisfy.
  */
-#define NVME_TEST_BUF_ADDR   (AX3000_MEM_BASE_ADRS_DDR_LO + 0x40000000UL + 0x10000)
-#define NVME_TEST_BUF_SIZE   (256U * 1024U)
+#define NVME_TEST_BUF_MAX    (256U * 1024U)
+#define NVME_TEST_BUF_MIN    (16U * 1024U)
 #define NVME_TEST_DUMP_SIZE  64U
 
 #define NVME_SPEED_DEFAULT_DURATION  60U
@@ -37,6 +33,10 @@
 
 static struct ax_nvme_dev ndev;
 static bool nvme_initialized;
+static u8 *nvme_test_buf;
+static u32 nvme_test_buf_size;
+
+#define NVME_TEST_BUF_ADDR   ((u64)(ulong)nvme_test_buf)
 
 /* -------------------------------------------------------
  * Helpers
@@ -76,7 +76,7 @@ static int nvme_check_io(u64 lba, u32 blocks, u32 *bytes)
 
     block_size = 1U << ndev.lba_shift;
 
-    if (blocks > NVME_TEST_BUF_SIZE / block_size) {
+    if (blocks > nvme_test_buf_size / block_size) {
         printf("NVMe: test buffer limit exceeded\n");
         return -EINVAL;
     }
@@ -163,6 +163,22 @@ static int ax_nvme_cmd_init(struct cmd_tbl *cmdtp, int flag,
 
     nvme_initialized = false;
 
+    if (!nvme_test_buf) {
+        u32 sz;
+
+        for (sz = NVME_TEST_BUF_MAX; sz >= NVME_TEST_BUF_MIN; sz >>= 1) {
+            nvme_test_buf = memalign(4096, sz);
+            if (nvme_test_buf) {
+                nvme_test_buf_size = sz;
+                break;
+            }
+        }
+        if (!nvme_test_buf) {
+            printf("NVMe: cannot allocate test buffer\n");
+            return CMD_RET_FAILURE;
+        }
+    }
+
     ret = ax_nvme_probe(&ndev, (u8)port, 1, 0, 0);
     if (ret) {
         printf("NVMe_%llu init failed: %d\n", port, ret);
@@ -176,7 +192,7 @@ static int ax_nvme_cmd_init(struct cmd_tbl *cmdtp, int flag,
     printf("Capacity: %llu blocks\n", ndev.nsze);
     printf("Block size: %u bytes\n", 1U << ndev.lba_shift);
     printf("Test buffer: 0x%llx, size %u bytes\n",
-           (u64)NVME_TEST_BUF_ADDR, NVME_TEST_BUF_SIZE);
+           (u64)NVME_TEST_BUF_ADDR, nvme_test_buf_size);
 
     return CMD_RET_SUCCESS;
 }
@@ -190,7 +206,7 @@ static int ax_nvme_cmd_read(struct cmd_tbl *cmdtp, int flag,
 {
     u64 lba;
     u64 blocks64;
-    u8 *buf = (u8 *)(ulong)NVME_TEST_BUF_ADDR;
+    u8 *buf = nvme_test_buf;
     u32 blocks, bytes, i;
     int ret;
 
@@ -249,7 +265,7 @@ static int ax_nvme_cmd_write(struct cmd_tbl *cmdtp, int flag,
 {
     u64 lba;
     u64 blocks64;
-    u8 *buf = (u8 *)(ulong)NVME_TEST_BUF_ADDR;
+    u8 *buf = nvme_test_buf;
     u32 blocks, bytes;
     int ret;
 
@@ -300,7 +316,7 @@ static int ax_nvme_cmd_compare(struct cmd_tbl *cmdtp, int flag,
 {
     u64 lba;
     u64 blocks64;
-    u8 *buf = (u8 *)(ulong)NVME_TEST_BUF_ADDR;
+    u8 *buf = nvme_test_buf;
     u32 blocks, bytes;
     int ret;
 
@@ -404,7 +420,7 @@ static int ax_nvme_cmd_speed(struct cmd_tbl *cmdtp, int flag,
     u64 last_read_time_ms = 0;
     u32 blocks, bytes;
     u32 duration_s = NVME_SPEED_DEFAULT_DURATION;
-    u8 *buf = (u8 *)(ulong)NVME_TEST_BUF_ADDR;
+    u8 *buf = nvme_test_buf;
     ulong test_start, report_start, io_start, elapsed;
     ulong io_elapsed;
     int ret;

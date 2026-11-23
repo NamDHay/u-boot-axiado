@@ -719,11 +719,11 @@ static int arasan_emmc_dma_write(uint32_t start_block_number, uint32_t blkcnt,
     dma_mode = arasan_reg_read32(emmc->reg_base, AX_EMMC_CONTROL0);
     dma_mode &= (0x3 << 3);
     if (dma_mode == AX_EMMC_CONTROL0_DMA_SDMA) {
-        printf("SDMA mode\n");
+        /* printf("SDMA mode\n"); */
         blk_size_cnt |= dma_param;
         dma_addr = (uintptr_t)write_buf;
     } else if (dma_mode == AX_EMMC_CONTROL0_DMA_ADMA2_32BIT) {
-        printf("ADMA mode\n");
+        /* printf("ADMA mode\n"); */
         arasan_reg_write32(emmc->reg_base, AX_EMMC_ADMA_SYS_ADDR_LOW,
                 dma_param);
         arasan_reg_write32(emmc->reg_base, AX_EMMC_ADMA_SYS_ADDR_HIGH,
