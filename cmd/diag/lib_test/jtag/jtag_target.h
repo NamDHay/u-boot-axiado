@@ -36,6 +36,7 @@ struct ax_jtag_target {
 extern const struct ax_jtag_target ax_jtag_target_m0;
 extern const struct ax_jtag_target ax_jtag_target_r52;
 extern const struct ax_jtag_target ax_jtag_target_a53;
+extern const struct ax_jtag_target ax_jtag_target_a35;
 
 /* Target-side APs shared by several cores */
 #define JTAG_AXI_MEM_AP		0x4000U	/* system memory (SRAM/DDR) */

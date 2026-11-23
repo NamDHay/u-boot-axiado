@@ -35,6 +35,7 @@ static const struct ax_jtag_target *const ax_jtag_targets[] = {
 	&ax_jtag_target_m0,
 	&ax_jtag_target_r52,
 	&ax_jtag_target_a53,
+	&ax_jtag_target_a35,
 };
 
 /* AP used for target memory access (md/mw/load/verify) */
@@ -464,8 +465,8 @@ U_BOOT_LONGHELP(ax_jtag,
 	"ax_jtag <target> probe       - open target AP, print IDs\n"
 	"ax_jtag <target> halt|run|step|state|regs\n"
 	"ax_jtag <target> reg <n> [val_hex]   - read / write core register n\n"
-	"        (m0: 15=pc 16=xpsr; r52/a53 AArch32: 15=pc 16=cpsr;\n"
-	"         a53 AArch64: 0-30=x0-x30 31=sp 32=pc 33=pstate)\n"
+	"        (m0: 15=pc 16=xpsr; r52/a53/a35 AArch32: 15=pc 16=cpsr;\n"
+	"         a53/a35 AArch64: 0-30=x0-x30 31=sp 32=pc 33=pstate)\n"
 	"ax_jtag <target> reset [halt]        - system reset (optionally halt at reset)\n"
 	"ax_jtag <target> md <addr> [count]   - read 32-bit words via target AP\n"
 	"ax_jtag <target> mw <addr> <val> [count] - write 32-bit words via target AP\n"
