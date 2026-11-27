@@ -23,6 +23,13 @@ config INNO_HDMI
 	help
 	  This config support for Innosilicon HDMI.
 
+config ANX7688
+	bool "Analogix ANX7688 display bridge support"
+	depends on CDNS_I2C
+	help
+	  This config support for the Analogix ANX7688 display bridge
+	  (HDMI bridge layer), accessed over I2C.
+
 config CDNS_I2C
 	bool "Cadence I2C support"
 	help

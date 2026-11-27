@@ -12,6 +12,7 @@
 #include <pci.h>
 
 #define PCIE_EP_READY_TIMEOUT_MS    100
+#define PCIE_RETRAIN_TIMEOUT_MS     1000
 #define PCI_MAX_PCI_DEVICES	32
 #define PCI_MAX_PCI_FUNCTIONS	8
 #define PCI_NUM_INTX	4
@@ -377,6 +378,15 @@ enum pci_ep_irq_type {
 #define PCI_EXT_CAP_ID_IDE             0x0030
 
 /*
+ * Data Link Feature Extended Capability (ID 0x25)
+ *   +0x04 DLF Capabilities: bit 0 Local Scaled Flow Control Supported,
+ *                           bit 31 Data Link Feature Exchange Enable
+ *   +0x08 DLF Status:       bit 31 Remote Data Link Feature Valid
+ */
+#define AX_PCI_DLF_CAP                 0x04
+#define AX_PCI_DLF_EXCHANGE_ENABLE     0x80000000
+
+/*
  * AER Extended Capability
  */
 #define PCI_AER_CAP_HEADER             0x00
@@ -502,5 +512,18 @@ int ax_pcie_ep_disable_msi(int port,
 
 int ax_pcie_ep_msi_status(int port,
 				 u8 bus, u8 dev, u8 func);
+
+/*
+ * Retrain the link above a function. Sets Retrain Link in the Link Control
+ * register of the given port (normally the root port, 0.0.0), then waits for
+ * Link Training to clear and Data Link Layer Link Active to be set.
+ * *speed / *width (optional) return the Link Status after the retrain.
+ * Returns -AX_PCIE_ERR_LINK_TIMEOUT or -AX_PCIE_ERR_LINK_DOWN on failure.
+ */
+int ax_pcie_retrain_link(int port, u8 bus, u8 dev, u8 func, u32 timeout_ms,
+			 u32 *speed, u32 *width);
+
+/* Enable the Data Link Feature exchange of one function (ax_pcie.c) */
+int ax_pcie_enable_datalink_feature(int port, u8 bus, u8 dev, u8 func);
 
 #endif /* __PCIE_CONF_H */

@@ -741,7 +741,7 @@ static int axiado_pcie_configure_controller(struct axiado_pcie *pcie)
         val = PCIE_K_SET_LANE_REVERSAL_EN_SET(val, 0x1);
     }
 
-    val = PCIE_K_SET_EXT_INTR_MODE_SET(val, 0x1);
+    val = PCIE_K_SET_EXT_INTR_MODE_SET(val, 0x0);
     writel(val, pcie->bridge + reg_pcie_gen_settings_off);
 
     /* Setting max payload size */
@@ -1050,6 +1050,46 @@ static int axiado_pcie_enable_ltssm(struct axiado_pcie *pcie)
     writel(val, pcie->bridge + REG_PCIE_CFGCTRL_ADRS_OFFSET);
 
     mdelay(100);
+
+    return 0;
+}
+
+/*
+ * Advertised flow-control credits (VC credit registers, 64 bit):
+ *   [7:0] P hdr, [19:8] P data, [27:20] NP hdr, [35:28] NP data,
+ *   [43:36] CPL hdr, [55:44] CPL data, [57:56] P scale,
+ *   [59:58] NP scale, [61:60] data scale
+ * The fields straddle bit 32, so both halves must be written.
+ */
+static int axiado_pcie_init_credits(struct axiado_pcie *pcie)
+{
+    u64 credits;
+
+    if (!pcie)
+        return -AX_PCIE_ERR_INVALID_PARAM;
+
+    if (!pcie->is_root_port)
+        return -AX_PCIE_ERR_INVALID_PARAM;
+
+    printf("%s - x%d\n", __func__, pcie->lanes);
+
+    credits = DATA_SCALE_V << 2;
+    credits = (credits | NP_SCALE_V) << 2;
+    credits = (credits | P_SCALE_V) << 12;
+    credits = (credits | CPL_DATA_CREDITS_V) << 8;
+    credits = (credits | CPL_HDR_CREDITS_V) << 8;
+    credits = (credits | NP_DATA_CREDITS_V) << 8;
+    credits = (credits | NP_HDR_CREDITS_V) << 12;
+    credits = (credits | P_DATA_CREDITS_V) << 8;
+    credits = credits | P_HDR_CREDITS_V;
+
+#ifdef INFINITE_CREDITS
+    credits = 0x0;
+#endif
+
+    writel((u32)credits, pcie->bridge + REG_PCIE_VC_CRED_31_0_ADRS_OFFSET);
+    writel((u32)(credits >> 32),
+           pcie->bridge + REG_PCIE_VC_CRED_63_32_ADRS_OFFSET);
 
     return 0;
 }
@@ -1435,7 +1475,7 @@ static void axiado_pcie_irq_quiesce(struct axiado_pcie *pcie)
 
 static void axiado_pcie_pf_irq_handle(void *arg)
 {
-    struct axiado_pcie *pcie = arg;
+    /* struct axiado_pcie *pcie = arg; */
 }
 
 static int ax_pcie_irq_init(struct axiado_pcie *pcie)
@@ -1697,8 +1737,11 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
         val = PCIE_TYPE1_SUB_BUS_SET(val, 0xFF);  // Subordinary bus num
         axiado_pcie_cfg_write(port, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, val);
 
+        /* axiado_pcie_init_credits(pcie); */
+
         ax_pcie_irq_init(pcie);
     } else {
+
     }
 
     return 0;

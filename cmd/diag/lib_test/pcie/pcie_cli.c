@@ -109,49 +109,60 @@ static int ax_pcie_do_init(int argc, char *const argv[], unsigned int mode)
     if (mode == AX_PCIE_MODE_EP)
         return CMD_RET_SUCCESS;
 
-    for (dev = 0; dev < PCI_MAX_PCI_DEVICES; dev++) {
-        u32 hdr = 0;
-        u8 nfunc = 1;
+    /* Root Port side; a port without the DLF capability has nothing to enable */
+    /* ret = ax_pcie_enable_datalink_feature(port, 0, 0, 0); */
+    /* if (ret && ret != -AX_PCIE_ERR_CAPABILITY) { */
+    /*     printf("PCIe_x%d enable datalink feature failed: %s (%d)\n", port, ax_pcie_err_str(ret), ret); */
+    /*     return ax_cmd_ret(ret); */
+    /* } */
 
-        /* Function 0 always exists; its header type says if there are more */
-        ret = ax_pcie_wait_device_ready(port, 1, dev, 0,
-                PCIE_EP_READY_TIMEOUT_MS);
-        if (ret)
-            continue;
+    u32 hdr = 0;
+    u8 nfunc = 1;
 
-        /* Header type is bits 23:16 of dword 0x0c; bit 7 = multi-function */
-        ret = ax_pcie_cfg_read(port, 1, dev, 0, PCI_CACHE_LINE_SIZE, &hdr);
-        if (!ret && (hdr & (PCI_HEADER_TYPE_MULTI_FUNCTION << 16)))
-            nfunc = PCI_MAX_PCI_FUNCTIONS;
+    /* Function 0 always exists; its header type says if there are more */
+    ret = ax_pcie_wait_device_ready(port, 1, dev, 0,
+            PCIE_EP_READY_TIMEOUT_MS);
+    if (ret)
+        return ax_cmd_ret(ret);
 
-        printf("PCIe_x%d %02x:%02x is %s-function\n", port, 1, dev,
-                nfunc > 1 ? "multi" : "single");
+    /* Header type is bits 23:16 of dword 0x0c; bit 7 = multi-function */
+    ret = ax_pcie_cfg_read(port, 1, dev, 0, PCI_CACHE_LINE_SIZE, &hdr);
+    if (!ret && (hdr & (PCI_HEADER_TYPE_MULTI_FUNCTION << 16)))
+        nfunc = PCI_MAX_PCI_FUNCTIONS;
 
-        for (func = 0; func < nfunc; func++) {
-            if (func) {
-                ret = ax_pcie_wait_device_ready(port, 1, dev, func,
-                        PCIE_EP_READY_TIMEOUT_MS);
-                if (ret)
-                    continue;
-            }
+    printf("PCIe_x%d %02x:%02x is %s-function\n", port, 1, dev,
+            nfunc > 1 ? "multi" : "single");
 
-            ret = ax_pcie_init_ep_bars(port, 1, dev, func);
-            if (ret) {
-                printf("Failed to assign bars: %s (%d)\n", ax_pcie_err_str(ret), ret);
-                return ax_cmd_ret(ret);
-            }
-
-            ret = ax_pcie_ep_enable_aer(port, 1, dev, func);
-            if (ret) {
-                printf("Failed to enable AER: %s (%d)\n", ax_pcie_err_str(ret), ret);
-                return ax_cmd_ret(ret);
-            }
-
-            ax_pcie_print_header(port, 1, dev, func);
-
-            printf("\nPCIe BAR initialization for %02x:%02x.%x\n",
-                    1, dev, func);
+    for (func = 0; func < nfunc; func++) {
+        if (func) {
+            ret = ax_pcie_wait_device_ready(port, 1, dev, func,
+                    PCIE_EP_READY_TIMEOUT_MS);
+            if (ret)
+                continue;
         }
+
+        ret = ax_pcie_init_ep_bars(port, 1, dev, func);
+        if (ret) {
+            printf("Failed to assign bars: %s (%d)\n", ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        ret = ax_pcie_ep_enable_aer(port, 1, dev, func);
+        if (ret) {
+            printf("Failed to enable AER: %s (%d)\n", ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        ret = ax_pcie_enable_datalink_feature(port, 1, dev, func);
+        if (ret && ret != -AX_PCIE_ERR_CAPABILITY) {
+            printf("Failed to enable datalink feature: %s (%d)\n", ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        ax_pcie_print_header(port, 1, dev, func);
+
+        printf("\nPCIe BAR initialization for %02x:%02x.%x\n",
+                1, dev, func);
     }
 
     return CMD_RET_SUCCESS;
@@ -614,12 +625,143 @@ static int ax_pcie_cmd_link_check(struct cmd_tbl *cmdtp, int flag,
 }
 
 /*
+ * ax_pcie retrain <port> [count]
+ *
+ * Retrains the link from the root port (0.0.0) `count` times (default 1).
+ * Fails if the link does not come back, comes back at a lower speed/width
+ * than before, or the endpoint (1.0.0) stops answering config reads.
+ */
+static int ax_pcie_cmd_retrain(struct cmd_tbl *cmdtp, int flag,
+        int argc, char *const argv[])
+{
+    int port, ret, cap, i, count = 1;
+    u32 gen0, width0, gen, width;
+    u16 sta;
+
+    if (argc != 2 && argc != 3)
+        return CMD_RET_USAGE;
+
+    port = simple_strtoul(argv[1], NULL, 0);
+    if (argc == 3)
+        count = simple_strtoul(argv[2], NULL, 0);
+    if (count < 1)
+        return CMD_RET_USAGE;
+
+    cap = ax_pcie_find_cap(port, 0, 0, 0, 0, PCI_CAP_ID_PCIE);
+    if (cap <= 0) {
+        printf("PCIe%d root port: no PCIe capability\n", port);
+        return cap < 0 ? ax_cmd_ret(cap) : AX_PCIE_ERR_CAPABILITY;
+    }
+
+    ret = ax_pcie_cfg_read16(port, 0, 0, 0, cap + PCI_EXP_LNKSTA, &sta);
+    if (ret)
+        return ax_cmd_ret(ret);
+    gen0 = sta & PCI_EXP_LNKSTA_SPEED_MASK;
+    width0 = (sta & PCI_EXP_LNKSTA_WIDTH_MASK) >> PCI_EXP_LNKSTA_WIDTH_SHIFT;
+    if (!gen0 || !width0 || !(sta & PCI_EXP_LNKSTA_DLL_ACTIVE)) {
+        printf("PCIe%d link is down, run 'ax_pcie init' first\n", port);
+        return AX_PCIE_ERR_LINK_DOWN;
+    }
+
+    printf("PCIe%d link before retrain: Gen%u x%u\n", port, gen0, width0);
+
+    for (i = 1; i <= count; i++) {
+        if (ctrlc())
+            return CMD_RET_FAILURE;
+
+        ret = ax_pcie_retrain_link(port, 0, 0, 0, PCIE_RETRAIN_TIMEOUT_MS,
+                                   &gen, &width);
+        if (ret) {
+            printf("PCIe%d retrain %d/%d FAILED: %s (%d)\n", port, i, count,
+                   ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        printf("PCIe%d retrain %d/%d: Gen%u x%u\n", port, i, count, gen, width);
+
+        if (gen < gen0)
+            return AX_PCIE_ERR_LINK_SPEED;
+        if (width < width0)
+            return AX_PCIE_ERR_LINK_WIDTH;
+
+        ret = ax_pcie_wait_device_ready(port, 1, 0, 0,
+                                        PCIE_EP_READY_TIMEOUT_MS);
+        if (ret) {
+            printf("PCIe%d EP not answering after retrain: %s (%d)\n", port,
+                   ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+    }
+
+    printf("PCIe%d retrain PASSED (%d times)\n", port, count);
+
+    return CMD_RET_SUCCESS;
+}
+
+/*
  * ax_pcie aer <port> <bus>.<dev>.<func> [clear]
  *
  * Reports AER uncorrectable/correctable status. Fails if any bit is set.
  */
 #define AX_AER_UNCOR_STATUS	0x04
 #define AX_AER_COR_STATUS	0x10
+
+struct ax_aer_bit {
+    u8 bit;
+    const char *name;
+};
+
+static const struct ax_aer_bit ax_aer_uncor_bits[] = {
+    {  4, "Data Link Protocol Error" },
+    {  5, "Surprise Down Error" },
+    { 12, "Poisoned TLP Received" },
+    { 13, "Flow Control Protocol Error" },
+    { 14, "Completion Timeout" },
+    { 15, "Completer Abort" },
+    { 16, "Unexpected Completion" },
+    { 17, "Receiver Overflow" },
+    { 18, "Malformed TLP" },
+    { 19, "ECRC Error" },
+    { 20, "Unsupported Request" },
+    { 21, "ACS Violation" },
+    { 22, "Uncorrectable Internal Error" },
+    { 23, "MC Blocked TLP" },
+    { 24, "AtomicOp Egress Blocked" },
+    { 25, "TLP Prefix Blocked" },
+    { 26, "Poisoned TLP Egress Blocked" },
+};
+
+static const struct ax_aer_bit ax_aer_cor_bits[] = {
+    {  0, "Receiver Error" },
+    {  6, "Bad TLP" },
+    {  7, "Bad DLLP" },
+    {  8, "Replay Num Rollover" },
+    {  9, "Replay Timer Timeout" },
+    { 10, "Advisory Non-Fatal Error" },
+    { 11, "Corrected Internal Error" },
+    { 12, "Header Log Overflow" },
+};
+
+/* Print one line per set status bit, with mask/severity state */
+static void ax_aer_decode(const struct ax_aer_bit *tbl, int n, u32 status,
+        u32 mask, u32 severity, bool has_sev)
+{
+    u32 known = 0;
+    int i;
+
+    for (i = 0; i < n; i++) {
+        u32 b = BIT(tbl[i].bit);
+
+        known |= b;
+        if (!(status & b))
+            continue;
+        printf("    bit %2u  %-30s %s%s\n", tbl[i].bit, tbl[i].name,
+                has_sev ? ((severity & b) ? "FATAL" : "NON-FATAL") : "",
+                (mask & b) ? (has_sev ? ", masked" : "masked") : "");
+    }
+    if (status & ~known)
+        printf("    unknown bits 0x%08x\n", status & ~known);
+}
 
 static int ax_pcie_cmd_aer(struct cmd_tbl *cmdtp, int flag,
         int argc, char *const argv[])
@@ -657,8 +799,77 @@ static int ax_pcie_cmd_aer(struct cmd_tbl *cmdtp, int flag,
     if (ret)
         return ax_cmd_ret(ret);
 
-    printf("PCIe%d %02x:%02x.%x AER: uncorrectable 0x%08x, correctable 0x%08x\n",
-            port, bus, dev, func, uncor, cor);
+    printf("PCIe%d %02x:%02x.%x AER (cap @0x%03x): uncorrectable 0x%08x, correctable 0x%08x\n",
+            port, bus, dev, func, cap, uncor, cor);
+
+    {
+        u32 umask = 0, usev = 0, cmask = 0, ctl = 0, hdr[4] = { 0 };
+        int i, pcie_cap;
+        u16 devsta = 0;
+
+        ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_UNCORR_MASK, &umask);
+        ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_UNCORR_SEVERITY, &usev);
+        ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_CORR_MASK, &cmask);
+        ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_CAP_CONTROL, &ctl);
+
+        printf("  uncorrectable mask 0x%08x, severity 0x%08x\n", umask, usev);
+        printf("  correctable   mask 0x%08x\n", cmask);
+        printf("  capability/control 0x%08x (first error pointer %u, ECRC gen %s/%s, chk %s/%s)\n",
+                ctl, ctl & 0x1f,
+                (ctl & BIT(5)) ? "cap" : "-", (ctl & BIT(6)) ? "on" : "off",
+                (ctl & BIT(7)) ? "cap" : "-", (ctl & BIT(8)) ? "on" : "off");
+
+        if (uncor) {
+            printf("  uncorrectable errors:\n");
+            ax_aer_decode(ax_aer_uncor_bits, ARRAY_SIZE(ax_aer_uncor_bits),
+                    uncor, umask, usev, true);
+            for (i = 0; i < 4; i++)
+                ax_pcie_cfg_read32(port, bus, dev, func,
+                        cap + PCI_AER_HEADER_LOG + 4 * i, &hdr[i]);
+            printf("  header log: %08x %08x %08x %08x\n",
+                    hdr[0], hdr[1], hdr[2], hdr[3]);
+        }
+        if (cor) {
+            printf("  correctable errors:\n");
+            ax_aer_decode(ax_aer_cor_bits, ARRAY_SIZE(ax_aer_cor_bits),
+                    cor, cmask, 0, false);
+        }
+
+        pcie_cap = ax_pcie_find_cap(port, bus, dev, func, 0, PCI_CAP_ID_PCIE);
+        if (pcie_cap > 0 &&
+            !ax_pcie_cfg_read16(port, bus, dev, func, pcie_cap + PCI_EXP_DEVSTA, &devsta))
+            printf("  device status 0x%04x:%s%s%s%s%s\n", devsta,
+                    (devsta & PCI_EXP_DEVSTA_CED) ? " CorrErr" : "",
+                    (devsta & PCI_EXP_DEVSTA_NFED) ? " NonFatalErr" : "",
+                    (devsta & PCI_EXP_DEVSTA_FED) ? " FatalErr" : "",
+                    (devsta & PCI_EXP_DEVSTA_URD) ? " UnsupReq" : "",
+                    (devsta & 0xf) ? "" : " none");
+
+        /* Root Error Status exists only on root ports / event collectors */
+        if (pcie_cap > 0) {
+            u16 pcie_flags = 0;
+
+            ax_pcie_cfg_read16(port, bus, dev, func, pcie_cap + PCI_EXP_CAP, &pcie_flags);
+            if (((pcie_flags & PCI_EXP_CAP_TYPE_MASK) >> PCI_EXP_CAP_TYPE_SHIFT) ==
+                PCI_EXP_TYPE_ROOT_PORT) {
+                u32 rst = 0, src = 0;
+
+                ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_ROOT_ERR_STATUS, &rst);
+                ax_pcie_cfg_read32(port, bus, dev, func, cap + PCI_AER_ROOT_ERR_SRC, &src);
+                printf("  root error status 0x%08x:%s%s%s%s, source ID cor %02x:%02x.%x fatal/nonfatal %02x:%02x.%x\n",
+                        rst,
+                        (rst & BIT(0)) ? " ERR_COR" : "",
+                        (rst & BIT(1)) ? " multi-ERR_COR" : "",
+                        (rst & BIT(2)) ? " ERR_FATAL/NONFATAL" : "",
+                        (rst & BIT(3)) ? " multi-ERR_FATAL/NONFATAL" : "",
+                        (src & 0xffff) >> 8, ((src & 0xffff) >> 3) & 0x1f, src & 7,
+                        src >> 24, (src >> 19) & 0x1f, (src >> 16) & 7);
+                if (clear)
+                    ax_pcie_cfg_write(port, bus, dev, func,
+                            cap + PCI_AER_ROOT_ERR_STATUS, rst);
+            }
+        }
+    }
 
     if (clear) {
         ax_pcie_cfg_write(port, bus, dev, func, cap + AX_AER_UNCOR_STATUS, uncor);
@@ -1294,6 +1505,10 @@ U_BOOT_LONGHELP(ax_pcie,
         "link_check <port> <bus>.<dev>.<func> <gen> <width>\n"
         " - Fail if negotiated link speed/width is below expected\n"
         "\n"
+        "retrain <port> [count]\n"
+        " - Retrain the link from the root port count times (default 1);\n"
+        "   fails if the link drops, degrades or the EP stops answering\n"
+        "\n"
         "aer <port> <bus>.<dev>.<func> [clear]\n"
         " - Show AER status; fails if any error bit set\n"
         "\n"
@@ -1339,6 +1554,7 @@ U_BOOT_CMD_WITH_SUBCMDS(ax_pcie, "Axiado bare-metal PCIe diagnostics test", ax_p
         U_BOOT_SUBCMD_MKENT(mem_read, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_mem_read),
         U_BOOT_SUBCMD_MKENT(mem_write, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_mem_write),
         U_BOOT_SUBCMD_MKENT(link_check, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_link_check),
+        U_BOOT_SUBCMD_MKENT(retrain, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_retrain),
         U_BOOT_SUBCMD_MKENT(aer, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_aer),
         U_BOOT_SUBCMD_MKENT(id_check, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_id_check),
         U_BOOT_SUBCMD_MKENT(bar_test, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_bar_test),

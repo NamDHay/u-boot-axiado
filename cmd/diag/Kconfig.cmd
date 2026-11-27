@@ -178,6 +178,14 @@ config CMD_AX_VSENS
 	help
 	  This command provides access to INA232 board diagnostic tests.
 
+config CMD_AX_MPM
+	bool "ax_mpm - Axiado MPM3695 (I2C/I3C) diagnostics"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This command reads Temperature, input/output voltage and current
+	  from the MPM3695 PMBus power module over I2C or I3C.
+
 config CMD_AX_UART
 	bool "ax_uart - Axiado UART diagnostics"
 	depends on ARCH_AXIADO

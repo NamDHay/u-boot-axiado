@@ -1942,6 +1942,91 @@ int ax_pcie_ep_enable_aer(int port, u8 bus, u8 dev, u8 func)
     return 0;
 }
 
+int ax_pcie_retrain_link(int port, u8 bus, u8 dev, u8 func, u32 timeout_ms,
+			 u32 *speed, u32 *width)
+{
+	ulong start;
+	u16 ctl, sta = 0;
+	int cap, ret;
+
+	cap = ax_pcie_find_cap(port, bus, dev, func, 0, PCI_CAP_ID_PCIE);
+	if (cap < 0)
+		return cap;
+	if (!cap)
+		return -AX_PCIE_ERR_CAPABILITY;
+
+	ret = ax_pcie_cfg_read16(port, bus, dev, func, cap + PCI_EXP_LNKCTL,
+				 &ctl);
+	if (ret)
+		return ret;
+
+	ret = ax_pcie_cfg_write16(port, bus, dev, func, cap + PCI_EXP_LNKCTL,
+				  ctl | PCI_EXP_LNKCTL_RETRAIN);
+	if (ret)
+		return ret;
+
+	/* Give the LTSSM time to leave L0 so LT is seen set before polling */
+	mdelay(2);
+
+	start = get_timer(0);
+	do {
+		ret = ax_pcie_cfg_read16(port, bus, dev, func,
+					 cap + PCI_EXP_LNKSTA, &sta);
+		if (ret)
+			return ret;
+
+		if (!(sta & PCI_EXP_LNKSTA_TRAINING) &&
+		    (sta & PCI_EXP_LNKSTA_DLL_ACTIVE))
+			goto done;
+
+		mdelay(1);
+	} while (get_timer(start) < timeout_ms);
+
+	printf("PCIe%d %02x:%02x.%x retrain: LNKSTA=0x%04x\n", port, bus, dev,
+	       func, sta);
+
+	return (sta & PCI_EXP_LNKSTA_TRAINING) ? -AX_PCIE_ERR_LINK_TIMEOUT :
+						 -AX_PCIE_ERR_LINK_DOWN;
+done:
+	if (speed)
+		*speed = sta & PCI_EXP_LNKSTA_SPEED_MASK;
+	if (width)
+		*width = (sta & PCI_EXP_LNKSTA_WIDTH_MASK) >>
+			 PCI_EXP_LNKSTA_WIDTH_SHIFT;
+
+	return 0;
+}
+
+/*
+ * Enable the Data Link Feature exchange (PCIe Data Link Feature extended
+ * capability) so the link partner learns this side's Scaled Flow Control
+ * support in the DLLP exchange after link-up.
+ *
+ * Returns -AX_PCIE_ERR_CAPABILITY when the function has no DLF capability;
+ * callers may treat that as "nothing to enable".
+ */
+int ax_pcie_enable_datalink_feature(int port, u8 bus, u8 dev, u8 func)
+{
+	u32 val;
+	int cap, ret;
+
+	cap = ax_pcie_find_cap(port, bus, dev, func, 1, PCI_EXT_CAP_ID_DLF);
+	if (cap < 0)
+		return cap;
+	if (!cap)
+		return -AX_PCIE_ERR_CAPABILITY;
+
+	ret = ax_pcie_cfg_read32(port, bus, dev, func, cap + AX_PCI_DLF_CAP,
+				 &val);
+	if (ret)
+		return ret;
+
+	val |= AX_PCI_DLF_EXCHANGE_ENABLE;
+	val |= 0x01;
+	return ax_pcie_cfg_write(port, bus, dev, func, cap + AX_PCI_DLF_CAP,
+				 val);
+}
+
 static int ax_pcie_msi_calc_mme(u8 nr_vectors, u8 mmc,
                                 u8 *mme)
 {

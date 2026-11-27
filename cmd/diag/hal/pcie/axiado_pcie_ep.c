@@ -548,9 +548,9 @@ int axiado_pcie_trigger_msi(u8 port,
         uint vector_no)
 {
     struct axiado_pcie *pcie;
+    uint64_t ext_pf_ctrl_status_adrs_off;
     u32 msi_trg;
     u32 temp;
-    uint64_t ext_pf_ctrl_status_adrs_off;
 
     pcie = axiado_pcie_get_port(port);
     if (!pcie)
@@ -566,7 +566,7 @@ int axiado_pcie_trigger_msi(u8 port,
         return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
-    if (pf_num > PCIE_MAX_PF_NUM) {
+    if (pf_num >= PCIE_MAX_PF_NUM) {
         printf("ERROR: Invalid Physical Function\n\r");
         return -AX_PCIE_ERR_INVALID_PARAM;
     }

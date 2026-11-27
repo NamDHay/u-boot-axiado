@@ -49,9 +49,23 @@
 #define PCIE_STORAGE_CLASS_CODE         0x01800000 /* PCIe Class Code for Storage Mode */
 #define PCIE_TRUSTEDS_CLASS_CODE        0x0B800000 /* PCIe Class Code for Trusted Services Mode */
 
+#define P_HDR_CREDITS_V 0x15
+#define P_DATA_CREDITS_V 0x140
+#define NP_HDR_CREDITS_V 0x77
+#define NP_DATA_CREDITS_V 0x77
+#define CPL_HDR_CREDITS_V 0x1
+#define CPL_DATA_CREDITS_V 0x8
+#define P_SCALE_V 0x0
+#define NP_SCALE_V 0x0
+#define DATA_SCALE_V 0x0
+
 #define AX_PCIE_ECAM_BUS(bus)    ((u32)(bus) << 20)
 #define AX_PCIE_ECAM_DEV(dev)    ((u32)(dev) << 15)
 #define AX_PCIE_ECAM_FUNC(func)  ((u32)(func) << 12)
+
+
+#define REG_PCIE_VC_CRED_31_0_ADRS_OFFSET (0x0000 + 0x0090)
+#define REG_PCIE_VC_CRED_63_32_ADRS_OFFSET (0x0000 + 0x0094)
 
 /* REG_PCIE_X1_PCIE_PCI_IDS_63_32_ADRS_OFFSET / REG_PCIE_X2_PCIE_PCI_IDS_63_32_ADRS_OFFSET*/
 #define PCIE_PCI_IDS_63_32_CLASS_CODE_SET(dst, val) BIT_SET_VAL(31, 8, dst, val)

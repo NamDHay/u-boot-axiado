@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
+ * Axiado HDMI TX Driver
+ *
  * (C) Copyright 2026
  * Nguyen Nam Huy hnnguyen@axiado.com
  */
@@ -10,12 +12,14 @@
 #include <linux/printk.h>
 #include <time.h>
 #include <linux/delay.h>
+#include <linux/iopoll.h>
 
 #include "ax_diag.h"
-#include "ax_hdmi.h"
+#include "ax_hdmi_phy.h"
 #include "inno_hdmi.h"
 
-#define HDMI_BIST_TIMEOUT 20
+#define HDMI_BIST_TIMEOUT_MS	10000
+#define HDMI_BIST_POLL_US	1000
 
 static int inno_hdmi_reset(void)
 {
@@ -27,10 +31,11 @@ static int inno_hdmi_reset(void)
     return 0;
 }
 
-static int inno_hdmi_vbist(void)
+static int inno_hdmi_video_bist(void)
 {
     void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
-    u32 timeout;
+    u32 val;
+    int ret;
 
     /* turn on bias circuit*/
     writel(TURN_ON_BIAS_CKT, base_addr + HDMI_BIAS_CIRCUIT);
@@ -39,18 +44,15 @@ static int inno_hdmi_vbist(void)
     writel(RX_SENSE_DET_YES, base_addr + HDMI_RX_SENSE);
 
     /* wait for RX sense detection result */
-    timeout = HDMI_BIST_TIMEOUT;
     printf("Polling detect RX sense: ");
-    while (readl(base_addr + HDMI_RX_SENSE_STATUS) == 0) {
-        printf(".");
-        timeout--;
-        if (timeout == 0) {
-            printf(" timeout\n");
-            printf("RX sense = 0x%08x\r\n", readl(base_addr + HDMI_RX_SENSE_STATUS));
-            printf("Please check the HDMI/DP cable and connector\r\n");
-            return -ETIMEDOUT;
-        }
-        mdelay(500); // Polling until detection is successful
+    ret = readl_poll_sleep_timeout(base_addr + HDMI_RX_SENSE_STATUS, val, val,
+                                   HDMI_BIST_POLL_US,
+                                   HDMI_BIST_TIMEOUT_MS * 1000);
+    if (ret) {
+        printf(" timeout\n");
+        printf("RX sense = 0x%08x\r\n", val);
+        printf("Please check the HDMI/DP cable and connector\r\n");
+        return ret;
     }
     printf(" detected\n");
 
@@ -58,31 +60,23 @@ static int inno_hdmi_vbist(void)
     clrbits_le32(base_addr + PLL_PRE_REG, BIT(0));
     clrbits_le32(base_addr + PLL_POST_REG, BIT(0));
 
-    timeout = HDMI_BIST_TIMEOUT;
     printf("Polling check Pre-PLL status: ");
-    while (!readl(base_addr + PLL_PRE_LOCK_STAT_REG)) {
-        printf(".");
-        timeout--;
-        if (timeout == 0) {
-            printf(" timeout. Status is 0x%08x\n",
-                    readl(base_addr + PLL_PRE_LOCK_STAT_REG));
-            return -ETIMEDOUT;
-        }
-        mdelay(500);
+    ret = readl_poll_sleep_timeout(base_addr + PLL_PRE_LOCK_STAT_REG, val, val,
+                                   HDMI_BIST_POLL_US,
+                                   HDMI_BIST_TIMEOUT_MS * 1000);
+    if (ret) {
+        printf(" timeout. Status is 0x%08x\n", val);
+        return ret;
     }
     printf(" LOCK\n");
 
-    timeout = HDMI_BIST_TIMEOUT;
     printf("Polling check Post-PLL status: ");
-    while (!readl(base_addr + PLL_POST_LOCK_STAT_REG)) {
-        printf(".");
-        timeout--;
-        if (timeout == 0) {
-            printf(" timeout. status is 0x%08x\n",
-                    readl(base_addr + PLL_POST_LOCK_STAT_REG));
-            return -ETIMEDOUT;
-        }
-        mdelay(500);
+    ret = readl_poll_sleep_timeout(base_addr + PLL_POST_LOCK_STAT_REG, val, val,
+                                   HDMI_BIST_POLL_US,
+                                   HDMI_BIST_TIMEOUT_MS * 1000);
+    if (ret) {
+        printf(" timeout. status is 0x%08x\n", val);
+        return ret;
     }
     printf(" LOCK\n");
 
@@ -119,11 +113,11 @@ static int inno_hdmi_vbist(void)
     return 0;
 }
 
-static int inno_hdmi_bist(void)
+static int inno_hdmi_phy_bist(void)
 {
     void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_LOCAL;
     u32 reg = 0;
-    u32 timeout = 0;
+    int ret;
 
     /* printf("Check register before execute BIST\n"); */
     /* val = readl(base_addr + 0x40); */
@@ -153,26 +147,16 @@ static int inno_hdmi_bist(void)
     writel(0x1, base_addr + 0x40);
 
     /* Wait for DONE or timeout */
-    timeout = HDMI_BIST_TIMEOUT;
     printf("Polling BIST status: ");
-    while (!(reg & (1 << 4))) { // cover 132k Tclk
-        reg = readl(base_addr + 0x40);
-        printf(".");
-        timeout--;
-        if (timeout == 0) {
-            printf(" timeout\n");
-            return -ETIMEDOUT;
-        }
-        mdelay(500);
+    ret = readl_poll_sleep_timeout(base_addr + 0x40, reg, reg & BIT(4),
+                                   HDMI_BIST_POLL_US,
+                                   HDMI_BIST_TIMEOUT_MS * 1000); // cover 132k Tclk
+    if (ret) {
+        printf(" timeout. Reg 0x40 = 0x%08x\n", reg);
+        return ret;
     }
-    printf ("\n");
+    printf (" OK\n");
 
-
-    /* printf("Check register after execute BIST\n"); */
-    /* val = readl(base_addr + 0x40); */
-    /* printf("Reg 0x40 ==> 0x%08x\r\n", val); */
-    /* val = readl(base_addr + 0x44); */
-    /* printf("Reg 0x44 ==> 0x%08x\r\n", val); */
 
     /* Exit BIST mode */
     writel(0x0, base_addr + 0x40);
@@ -184,8 +168,35 @@ static int inno_hdmi_bist(void)
     return -EAGAIN;
 }
 
-struct ax_hdmi_ops hdmi = {
+static int inno_hdmi_bist(void)
+{
+    int ret;
+#ifdef CONFIG_AXIADO_AX3005
+    printf("Start HDMI BIST test\n");
+    ret = inno_hdmi_phy_bist();
+    if (ret)
+        return ret;
+#endif
+
+    printf("Start HDMI VIDEO BIST test\n");
+    ret = inno_hdmi_video_bist();
+    if (ret)
+        return ret;
+
+    return 0;
+}
+
+struct ax_hdmi_phy_ops hdmi_phy = {
     .reset = inno_hdmi_reset,
+    /* .init = , */
+    /* .deinit = , */
+
+    /* .power_on = , */
+    /* .power_off = , */
+    /* .set_mode = , */
+
+    /* .get_lock = , */
+    /* .get_rx_sense = , */
+
     .bist = inno_hdmi_bist,
-    .vbist = inno_hdmi_vbist,
 };
