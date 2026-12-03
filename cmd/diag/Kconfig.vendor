@@ -62,6 +62,14 @@ config AXIADO_MBOX
 	help
 	  This config support for Axiado SoCs Mailbox.
 
+config AXIADO_MMU
+	bool "Axiado SoCs System MMU support"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This config support for the System MMU of Axiado SoCs (Arm SMMUv2,
+	  MMU-500): stream match, context banks and stage 1 translation.
+
 config RAMBUS_PCIE
 	bool "RAMBUS PCIe support"
 	depends on ARCH_AXIADO

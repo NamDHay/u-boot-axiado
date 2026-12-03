@@ -99,6 +99,14 @@ config CMD_AX_MEM
 	help
 	  This command provides access to MEM board diagnostic tests.
 
+config CMD_AX_MMU
+	bool "ax_mmu - Axiado System MMU diagnostics"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This command provides access to System MMU (SMMU) board
+	  diagnostic tests.
+
 config CMD_AX_PCIE
 	bool "ax_pcie - Axiado PCIE diagnostics"
 	depends on ARCH_AXIADO

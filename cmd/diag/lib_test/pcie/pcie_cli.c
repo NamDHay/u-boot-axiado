@@ -23,6 +23,7 @@
 #include "ax_pcie.h"
 #include "ax_pcie_conf.h"
 #include "ax_cmd_ret.h"
+#include "ax_mmu.h"
 
 #define AX_PCIE_MODE_EP		0
 #define AX_PCIE_MODE_RC		1
@@ -1561,13 +1562,118 @@ U_BOOT_CMD_WITH_SUBCMDS(ax_pcie, "Axiado bare-metal PCIe diagnostics test", ax_p
         U_BOOT_SUBCMD_MKENT(msi, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_msi),
         U_BOOT_SUBCMD_MKENT(debug, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_debug));
 
+/*
+ * In EP mode the x2 port exposes the USB controllers as PF0..PF4 (BAR0 =
+ * controller registers, see pcie_x2.func[] in axiado_pcie.c). The host's
+ * xHCI driver hands them host addresses for DMA, so the USB SMMU must send
+ * that DMA to the PCIe outbound window of the PF.
+ */
+static const char *const ax_pcie_ep_usb_pf[] = {
+        "usb3_0", "usb3_1", "usb2_0", "usb2_1", "usb2_2",
+};
+
+#define AX_PCIE_EP_USB_HOST_ADDR    0x0ULL
+#define AX_PCIE_EP_USB_WIN_SIZE     SZ_512M
+
+static int ax_pcie_ep_usb_find_smmu(const char *name, struct ax_mmu_client *c)
+{
+    int i, ret;
+
+    for (i = 0; (ret = ax_mmu_client(i, c)) != -ENOENT; i++) {
+        if (ret == -ENOSYS)
+            return ret;
+        if (!strcmp(c->name, name))
+            return ret;
+    }
+
+    return -ENOENT;
+}
+
+/*
+ * ax_pcie_ep usb_dma <port> [host_addr] [size]
+ *
+ * For each USB PF n: outbound window n (AXI <PCIe memory> + n * size ->
+ * host_addr) and USB SMMU context bank n, which maps the controller's
+ * StreamID: host_addr .. + size -> that window. DMA to a host address
+ * outside the range faults in the SMMU ('ax_mmu fault usb').
+ */
+static int ax_pcie_ep_cmd_usb_dma(struct cmd_tbl *cmdtp, int flag,
+        int argc, char *const argv[])
+{
+    u64 host = AX_PCIE_EP_USB_HOST_ADDR, size = AX_PCIE_EP_USB_WIN_SIZE;
+    struct ax_mmu_client c;
+    struct ax_mmu_info info;
+    unsigned int port;
+    u64 axi;
+    int pf, ret;
+
+    if (argc < 2)
+        return CMD_RET_USAGE;
+
+    port = simple_strtoul(argv[1], NULL, 16);
+    if (argc > 2)
+        host = simple_strtoull(argv[2], NULL, 16);
+    if (argc > 3)
+        size = simple_strtoull(argv[3], NULL, 16);
+
+    if (port != 2) {
+        printf("Only PCIe_x2 has the USB functions\n");
+        return CMD_RET_USAGE;
+    }
+
+    for (pf = 0; pf < ARRAY_SIZE(ax_pcie_ep_usb_pf); pf++) {
+        ret = ax_pcie_ep_outbound(port, pf, host, size, &axi);
+        if (ret) {
+            printf("PF_%d: outbound window failed: %s (%d)\n", pf,
+                    ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        ret = ax_pcie_ep_usb_find_smmu(ax_pcie_ep_usb_pf[pf], &c);
+        if (ret) {
+            printf("PF_%d: no SMMU for %s (%d)\n", pf,
+                    ax_pcie_ep_usb_pf[pf], ret);
+            return ax_cmd_ret(ret);
+        }
+
+        /* The SMMU is shared by all USB PFs: bring it up only once */
+        ret = ax_mmu_probe(c.smmu, &info);
+        if (!ret && !info.initialized)
+            ret = ax_mmu_init(c.smmu);
+        /* Context bank n belongs to PF n; drop what a previous run mapped */
+        if (!ret)
+            ret = ax_mmu_unmap_all(c.smmu, pf);
+        if (!ret)
+            ret = ax_mmu_map(c.smmu, pf, host, axi, size,
+                    AX_MMU_PROT_READ | AX_MMU_PROT_WRITE);
+        if (!ret)
+            ret = ax_mmu_set_stream(c.smmu, pf, c.sid,
+                    AX_MMU_STREAM_TRANSLATE);
+        if (ret) {
+            printf("PF_%d: SMMU %s setup failed (%d)\n", pf,
+                    ax_mmu_name(c.smmu), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        printf("PF_%d %-6s SID %u CB%d: host 0x%010llx -> AXI 0x%010llx "
+                "[0x%llx]\n", pf, c.name, c.sid, pf, host, axi, size);
+    }
+
+    return CMD_RET_SUCCESS;
+}
+
 U_BOOT_LONGHELP(ax_pcie_ep,
         "init <port> <speed>\n"
         " - Initialize PCIe as Endpoint\n"
         "msi <port> <func> <msi_id>\n"
         " - Trigger PCIe MSI Interrupt\n"
+        "usb_dma <port> [host_addr] [size]\n"
+        " - Send the DMA of the USB PFs to the host through the USB SMMU and\n"
+        "   one outbound window per PF (hex, default 0 and 0x20000000;\n"
+        "   size is a power of two, host_addr aligned to it)\n"
         );
 
 U_BOOT_CMD_WITH_SUBCMDS(ax_pcie_ep, "Axiado bare-metal PCIe Endpoint diagnostics test", ax_pcie_ep_help_text,
         U_BOOT_SUBCMD_MKENT(init, CONFIG_SYS_MAXARGS, 1, ax_pcie_ep_cmd_init),
-        U_BOOT_SUBCMD_MKENT(msi, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_trigger_msi));
+        U_BOOT_SUBCMD_MKENT(msi, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_trigger_msi),
+        U_BOOT_SUBCMD_MKENT(usb_dma, CONFIG_SYS_MAXARGS, 1, ax_pcie_ep_cmd_usb_dma));
