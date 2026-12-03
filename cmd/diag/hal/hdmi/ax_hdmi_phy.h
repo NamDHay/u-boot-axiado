@@ -27,15 +27,6 @@ struct ax_hdmi_phy_ops {
     /* Programs the PLLs from mode->pixel_clock and mode->depth */
     int (*set_mode)(const struct ax_hdmi_mode *mode);
 
-    /* Optional signal-integrity tuning */
-    int (*set_swing)(u32 swing);
-    int (*set_pre_emphasis)(u32 level);
-    int (*set_termination)(u32 value);
-    int (*calibrate)(void);
-
-    int (*get_lock)(bool *locked);          /* pre- and post-PLL locked */
-    int (*get_rx_sense)(bool *detected);    /* sink termination detected */
-
     int (*bist)(void);
 };
 
@@ -69,36 +60,6 @@ static inline int ax_hdmi_phy_power_off(void)
 static inline int ax_hdmi_phy_set_mode(const struct ax_hdmi_mode *mode)
 {
     return AX_HDMI_CALL(hdmi_phy, set_mode, mode);
-}
-
-static inline int ax_hdmi_phy_set_swing(u32 swing)
-{
-    return AX_HDMI_CALL(hdmi_phy, set_swing, swing);
-}
-
-static inline int ax_hdmi_phy_set_pre_emphasis(u32 level)
-{
-    return AX_HDMI_CALL(hdmi_phy, set_pre_emphasis, level);
-}
-
-static inline int ax_hdmi_phy_set_termination(u32 value)
-{
-    return AX_HDMI_CALL(hdmi_phy, set_termination, value);
-}
-
-static inline int ax_hdmi_phy_calibrate(void)
-{
-    return AX_HDMI_CALL(hdmi_phy, calibrate);
-}
-
-static inline int ax_hdmi_phy_get_lock(bool *locked)
-{
-    return AX_HDMI_CALL(hdmi_phy, get_lock, locked);
-}
-
-static inline int ax_hdmi_phy_get_rx_sense(bool *detected)
-{
-    return AX_HDMI_CALL(hdmi_phy, get_rx_sense, detected);
 }
 
 static inline int ax_hdmi_phy_bist(void)

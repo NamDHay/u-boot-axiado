@@ -24,8 +24,8 @@ obj-y						+= mdio/ax_mdio.o
 obj-y						+= gpio/ax_gpio.o
 obj-$(CONFIG_CDNS_GPIO) 	+= gpio/cdns_gpio.o
 
-obj-y						+= hdmi/ax_hdmi.o hdmi/ax_hdmi_lcdc.o hdmi/ax_hdmi_phy.o hdmi/ax_hdmi_bridge.o
-obj-$(CONFIG_INNO_HDMI) 	+= hdmi/inno_hdmi.o
+obj-y						+= hdmi/axiado/axiado_drm.o hdmi/ax_hdmi_lcdc.o hdmi/ax_hdmi_phy.o hdmi/ax_hdmi_bridge.o
+obj-$(CONFIG_INNO_HDMI) 	+= hdmi/axiado/inno_hdmi.o
 obj-$(CONFIG_ANX7688) 		+= hdmi/bridge/anx7688.o
 
 obj-y 						+= i2c/ax_i2c.o

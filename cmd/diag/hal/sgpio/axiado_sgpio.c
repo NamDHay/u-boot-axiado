@@ -17,8 +17,8 @@
 #define CONFIG_MAX_SGPIO        2
 #define CONFIG_SGPIO_BUS_FREQ      100000000   /* 100MHz */
 /* #define CONFIG_SGPIO_SPEED      12000000    /1* 12MHz *1/ */
-#define CONFIG_SGPIO_SPEED      10000000    /* 10MHz */
-/* #define CONFIG_SGPIO_SPEED      3125000    /1* 3.125MHz *1/ */
+/* #define CONFIG_SGPIO_SPEED      10000000    /1* 10MHz *1/ */
+#define CONFIG_SGPIO_SPEED      3125000    /* 3.125MHz */
 
 #define AX_SGPIO_MAX_DATA_LEN   16
 #define AX_SGPIO_MAX_PIN        512

@@ -68,6 +68,8 @@ struct ax_pcie_ops {
 
 	/* EP function */
 	int (*set_msi)(u8 port, uint func_num, uint interrupt);
+	int (*ep_outbound)(u8 port, u8 pf, u64 host_addr, u64 size,
+			   u64 *axi_addr);
 };
 
 extern struct ax_pcie_ops pcie;
@@ -339,6 +341,21 @@ static inline int ax_pcie_set_msi(u8 port, uint func_num, uint interrupt)
 		return -ENOSYS;
 
 	return pcie.set_msi(port, func_num, interrupt);
+}
+
+/*
+ * EP: open an outbound window for PF @pf to host addresses
+ * [@host_addr, @host_addr + @size). @size is a power of two and @host_addr
+ * is aligned to it. *@axi_addr returns the AXI address of the window: an
+ * access there goes to the host as a memory TLP of PF @pf.
+ */
+static inline int ax_pcie_ep_outbound(u8 port, u8 pf, u64 host_addr,
+				      u64 size, u64 *axi_addr)
+{
+	if (pcie.ep_outbound == NULL)
+		return -ENOSYS;
+
+	return pcie.ep_outbound(port, pf, host_addr, size, axi_addr);
 }
 
 

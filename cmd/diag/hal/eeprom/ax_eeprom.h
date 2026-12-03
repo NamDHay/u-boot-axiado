@@ -9,6 +9,8 @@
 
 #include <linux/types.h>
 
+#include "ax_i2c.h"
+
 #define AX_EEPROM_I2C_SPEED	100000
 #define AX_EEPROM_MAX_RW_SIZE	256
 
@@ -18,11 +20,6 @@
 /* memtest limits, see ax_eeprom_memtest() */
 #define AX_EEPROM_MT_ADDR_SPACE	0x100
 #define AX_EEPROM_MT_DEF_PAGE	8
-
-enum ax_eeprom_bus_type {
-	AX_EEPROM_BUS_I2C = 0,
-	AX_EEPROM_BUS_I3C,
-};
 
 enum AX_EEPROM_ERR {
     AX_EEPROM_ERR_NONE          = 0x00,
@@ -67,23 +64,22 @@ static inline const char *ax_eeprom_err_str(int err)
 	}
 }
 
-struct ax_eeprom_dev {
-    enum ax_eeprom_bus_type type;
-    uint bus;
-    uint addr;
-};
+/*
+ * The EEPROM is a struct ax_i2c_client (I2C or I3C). Set speed_hz to
+ * AX_EEPROM_I2C_SPEED unless the part needs another speed.
+ */
 
 /** Initialise the underlying I2C/I3C bus for @dev. */
-int ax_eeprom_init(struct ax_eeprom_dev *dev);
+int ax_eeprom_init(struct ax_i2c_client *dev);
 
 /** Read @len bytes from @offset into @buf. */
-int ax_eeprom_read(struct ax_eeprom_dev *dev, uint offset, uint len, u8 *buf);
+int ax_eeprom_read(struct ax_i2c_client *dev, uint offset, uint len, u8 *buf);
 
 /**
  * Write @len bytes from @buf to @offset. On I2C this waits for the internal
  * write cycle before returning.
  */
-int ax_eeprom_write(struct ax_eeprom_dev *dev, uint offset, uint len,
+int ax_eeprom_write(struct ax_i2c_client *dev, uint offset, uint len,
         const u8 *buf);
 
 /**
@@ -92,7 +88,7 @@ int ax_eeprom_write(struct ax_eeprom_dev *dev, uint offset, uint len,
  * AX_EEPROM_MT_ADDR_SPACE bytes are reachable (1-byte register address).
  * Returns 0 on pass, negative AX_EEPROM_ERR code on failure.
  */
-int ax_eeprom_memtest(struct ax_eeprom_dev *dev, uint offset, uint len,
+int ax_eeprom_memtest(struct ax_i2c_client *dev, uint offset, uint len,
         uint loops, uint page);
 
 #endif /* __AX_EEPROM_H */

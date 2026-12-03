@@ -16,62 +16,7 @@
 #define INA232_I2C_SPEED 100000
 #define INA232_VOL_REG 0x2
 
-enum ax_ina_bus_type { 
-    AX_INA_BUS_I2C = 0, 
-    AX_INA_BUS_I3C, 
-};
-
-struct ax_ina_dev { 
-    enum ax_ina_bus_type type; 
-    uint bus; 
-    uint addr; 
-};
-
-static int ax_ina_read(struct ax_ina_dev *dev, 
-                        uint reg, uint len, u8 *buf)
-{
-    int ret;
-
-    if (!dev || !buf)
-        return -EINVAL;
-
-    switch (dev->type) {
-        case AX_INA_BUS_I2C:
-            ret = ax_i2c_read(dev->bus, dev->addr,
-                    reg, len, buf);
-            break;
-        case AX_INA_BUS_I3C:
-            ret = ax_i3c_read(dev->bus, dev->addr,
-                    reg, len, buf);
-            break;
-        default:
-            return -EINVAL;
-    }
-    return ret;
-}
-
-static int ax_ina_init_bus(struct ax_ina_dev *dev)
-{
-    int ret;
-
-    if (!dev)
-        return -EINVAL;
-
-    switch (dev->type) {
-        case AX_INA_BUS_I2C:
-            ret = ax_i2c_set_bus_speed(dev->bus, INA232_I2C_SPEED);
-            break;
-        case AX_INA_BUS_I3C:
-            ret = ax_i3c_bus_init(dev->bus);
-            ax_i3c_attach_dev(dev->bus, dev->addr, 11);
-            break;
-        default:
-            return -EINVAL;
-    }
-    return ret;
-}
-
-static int ax_ina232_get_voltage(struct ax_ina_dev *dev,
+static int ax_ina232_get_voltage(struct ax_i2c_client *dev,
                                 int *mV)
 {
     int ret;
@@ -81,7 +26,7 @@ static int ax_ina232_get_voltage(struct ax_ina_dev *dev,
     if (!dev || !mV)
         return -EINVAL;
 
-    ret = ax_ina_read(dev, INA232_VOL_REG, sizeof(buf), buf);
+    ret = ax_i2c_client_read(dev, INA232_VOL_REG, sizeof(buf), buf);
     if (ret) {
         printf("INA232: failed to read voltage "
                "(bus=%u addr=0x%x ret=%d)\n", 
@@ -99,7 +44,10 @@ static int do_ax_ina(struct cmd_tbl *cmdtp, int flag,
         int argc, char *const argv[])
 {
     char *endp;
-    struct ax_ina_dev ina;
+    struct ax_i2c_client ina = {
+        .speed_hz = INA232_I2C_SPEED,
+        .i3c_slot = AX_I3C_DEFAULT_SLOT,
+    };
     int mV;
     int ret;
 
@@ -107,9 +55,9 @@ static int do_ax_ina(struct cmd_tbl *cmdtp, int flag,
         return CMD_RET_USAGE;
 
     if (!strncmp(argv[2], "i2c", 3)) {
-        ina.type = AX_INA_BUS_I2C;
+        ina.type = AX_CLIENT_BUS_I2C;
     } else if (!strncmp(argv[2], "i3c", 3)) {
-        ina.type = AX_INA_BUS_I3C;
+        ina.type = AX_CLIENT_BUS_I3C;
     } else {
         printf("Mode not found\n");
         return CMD_RET_USAGE;
@@ -117,7 +65,7 @@ static int do_ax_ina(struct cmd_tbl *cmdtp, int flag,
     ina.bus = simple_strtol(argv[3], &endp, 10);
     ina.addr = simple_strtol(argv[4], &endp, 16);
 
-    ret = ax_ina_init_bus(&ina);
+    ret = ax_i2c_client_init(&ina);
     if (ret) {
         printf("ina75 initialized failed\n");
         return CMD_RET_FAILURE;

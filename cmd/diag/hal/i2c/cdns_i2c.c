@@ -230,16 +230,16 @@ static int cdns_i2c_set_bus_speed(uint bus, unsigned int speed)
     u32 div_a = 0, div_b = 0;
     unsigned long speed_p = speed;
     int ret = 0;
-    char name[5];
+    char name[8];
 
     ret = cdns_i2c_check_bus(bus);
     if (ret)
         return ret;
 
     if (bus == 16)
-        sprintf(name, "I2C");
+        snprintf(name, sizeof(name), "I2C");
     else
-        sprintf(name, "I2C%d", bus);
+        snprintf(name, sizeof(name), "I2C%u", bus);
 
     ax_pinmux_set_state(name);
 
@@ -269,10 +269,17 @@ static int cdns_i2c_set_bus_speed(uint bus, unsigned int speed)
     return 0;
 }
 
-static int cdns_i2c_write(uint bus, uint addr, uint reg, uint len, u8 *buf) {  
+static int cdns_i2c_write(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
     void __iomem *base;
+    uint bus, addr;
 	int ret;
     uint i;
+
+    if (!client)
+        return -AX_I2C_ERR_INVALID_PARAM;
+
+    bus = client->bus;
+    addr = client->addr;
 
     ret = cdns_i2c_check_bus(bus);
     if (ret)
@@ -303,16 +310,21 @@ static int cdns_i2c_write(uint bus, uint addr, uint reg, uint len, u8 *buf) {
     return 0;
 }
 
-static int cdns_i2c_read(uint bus, uint addr, uint reg, uint len, u8 *buf) {  
+static int cdns_i2c_read(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
     void __iomem *base;
+    uint bus, addr;
 	int ret;
     uint i;
+
+    if (!client || !buf || !len)
+        return -AX_I2C_ERR_INVALID_PARAM;
+
+    bus = client->bus;
+    addr = client->addr;
 
     ret = cdns_i2c_check_bus(bus);
     if (ret)
         return ret;
-    if (!buf || !len)
-        return -AX_I2C_ERR_INVALID_PARAM;
 
     base = (void __iomem *)i2c_base[bus];
 

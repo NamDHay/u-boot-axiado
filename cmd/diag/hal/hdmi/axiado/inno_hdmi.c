@@ -21,13 +21,27 @@
 #define HDMI_BIST_TIMEOUT_MS	10000
 #define HDMI_BIST_POLL_US	1000
 
-static int inno_hdmi_reset(void)
+static int inno_hdmi_power_on(void)
+{
+    void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
+
+	writel(HDMI_SYS_PWR_ON, base_addr + HDMI_SYS_CTRL);
+    return 0;
+}
+
+static int inno_hdmi_power_off(void)
 {
     void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
 
 	writel(HDMI_SYS_PWR_LOW, base_addr + HDMI_SYS_CTRL);
+    return 0;
+}
+
+static int inno_hdmi_reset(void)
+{
+    inno_hdmi_power_off();
 	mdelay(100);
-	writel(HDMI_SYS_PWR_ON, base_addr + HDMI_SYS_CTRL);
+    inno_hdmi_power_on();
     return 0;
 }
 
@@ -36,6 +50,19 @@ static int inno_hdmi_video_bist(void)
     void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
     u32 val;
     int ret;
+
+    printf("Polling Hot-Plug detect: ");
+    ret = readl_poll_sleep_timeout(base_addr + HDMI_HDP, val, (val == 0xB2),
+                                   HDMI_BIST_POLL_US,
+                                   HDMI_BIST_TIMEOUT_MS * 1000);
+    if (ret) {
+        printf(" timeout\n");
+        printf("HPD = 0x%08x\r\n", val);
+        printf("Please check the HDMI/DP cable and connector\r\n");
+        return ret;
+    }
+    writel(0x32, base_addr + HDMI_HDP);
+    printf(" detected\n");
 
     /* turn on bias circuit*/
     writel(TURN_ON_BIAS_CKT, base_addr + HDMI_BIAS_CIRCUIT);
@@ -191,12 +218,9 @@ struct ax_hdmi_phy_ops hdmi_phy = {
     /* .init = , */
     /* .deinit = , */
 
-    /* .power_on = , */
-    /* .power_off = , */
+    .power_on = inno_hdmi_power_on,
+    .power_off = inno_hdmi_power_off,
     /* .set_mode = , */
-
-    /* .get_lock = , */
-    /* .get_rx_sense = , */
 
     .bist = inno_hdmi_bist,
 };

@@ -23,52 +23,12 @@
 #define PMBUS_READ_IOUT		0x8C
 #define PMBUS_READ_TEMP1	0x8D
 
-enum ax_mpm_bus_type {
-	AX_MPM_BUS_I2C = 0,
-	AX_MPM_BUS_I3C,
-};
-
-struct ax_mpm_dev {
-	enum ax_mpm_bus_type type;
-	uint bus;
-	uint addr;
-};
-
-static int ax_mpm_init_bus(struct ax_mpm_dev *dev)
-{
-	int ret;
-
-	switch (dev->type) {
-	case AX_MPM_BUS_I2C:
-		return ax_i2c_set_bus_speed(dev->bus, MPM_I2C_SPEED);
-	case AX_MPM_BUS_I3C:
-		ret = ax_i3c_bus_init(dev->bus);
-		if (ret)
-			return ret;
-		return ax_i3c_attach_dev(dev->bus, dev->addr, MPM_I3C_SLOT);
-	default:
-		return -EINVAL;
-	}
-}
-
-static int ax_mpm_read(struct ax_mpm_dev *dev, uint reg, uint len, u8 *buf)
-{
-	switch (dev->type) {
-	case AX_MPM_BUS_I2C:
-		return ax_i2c_read(dev->bus, dev->addr, reg, len, buf);
-	case AX_MPM_BUS_I3C:
-		return ax_i3c_read(dev->bus, dev->addr, reg, len, buf);
-	default:
-		return -EINVAL;
-	}
-}
-
-static int ax_mpm_read_word(struct ax_mpm_dev *dev, uint reg, u16 *val)
+static int ax_mpm_read_word(struct ax_i2c_client *dev, uint reg, u16 *val)
 {
 	u8 buf[2];
 	int ret;
 
-	ret = ax_mpm_read(dev, reg, sizeof(buf), buf);
+	ret = ax_i2c_client_read(dev, reg, sizeof(buf), buf);
 	if (ret) {
 		printf("MPM3695: read reg 0x%02x failed (bus=%u addr=0x%x ret=%d)\n",
 		       reg, dev->bus, dev->addr, ret);
@@ -114,7 +74,7 @@ static void ax_mpm_print(const char *name, int milli, const char *unit)
 	       a / 1000, a % 1000, unit);
 }
 
-static int ax_mpm_report(struct ax_mpm_dev *dev)
+static int ax_mpm_report(struct ax_i2c_client *dev)
 {
 	u16 raw;
 	u8 mode;
@@ -133,7 +93,7 @@ static int ax_mpm_report(struct ax_mpm_dev *dev)
 	ax_mpm_print("IN1", pmbus_l11_to_milli(raw), "V");
 
 	/* IN2: output voltage (LINEAR16) */
-	ret = ax_mpm_read(dev, PMBUS_VOUT_MODE, 1, &mode);
+	ret = ax_i2c_client_read(dev, PMBUS_VOUT_MODE, 1, &mode);
 	if (ret) {
 		printf("MPM3695: read VOUT_MODE failed (ret=%d)\n", ret);
 		return ret;
@@ -155,16 +115,19 @@ static int ax_mpm_report(struct ax_mpm_dev *dev)
 static int do_ax_mpm(struct cmd_tbl *cmdtp, int flag, int argc,
 		     char *const argv[])
 {
-	struct ax_mpm_dev dev;
+	struct ax_i2c_client dev = {
+		.speed_hz = MPM_I2C_SPEED,
+		.i3c_slot = MPM_I3C_SLOT,
+	};
 	char *endp;
 
 	if (argc < 5 || strcmp(argv[1], "read"))
 		return CMD_RET_USAGE;
 
 	if (!strcmp(argv[2], "i2c")) {
-		dev.type = AX_MPM_BUS_I2C;
+		dev.type = AX_CLIENT_BUS_I2C;
 	} else if (!strcmp(argv[2], "i3c")) {
-		dev.type = AX_MPM_BUS_I3C;
+		dev.type = AX_CLIENT_BUS_I3C;
 	} else {
 		printf("Mode not found\n");
 		return CMD_RET_USAGE;
@@ -172,7 +135,7 @@ static int do_ax_mpm(struct cmd_tbl *cmdtp, int flag, int argc,
 	dev.bus = simple_strtoul(argv[3], &endp, 10);
 	dev.addr = simple_strtoul(argv[4], &endp, 16);
 
-	if (ax_mpm_init_bus(&dev)) {
+	if (ax_i2c_client_init(&dev)) {
 		printf("MPM3695: bus init failed\n");
 		return CMD_RET_FAILURE;
 	}

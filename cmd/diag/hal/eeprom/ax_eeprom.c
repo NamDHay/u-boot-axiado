@@ -22,7 +22,7 @@
  * AX_EEPROM_ERR code. @def is the generic error (READ/WRITE/INIT) used when
  * there is no more specific match. -ENOSYS is passed through.
  */
-static int ax_eeprom_map_err(struct ax_eeprom_dev *dev, int ret, int def)
+static int ax_eeprom_map_err(struct ax_i2c_client *dev, int ret, int def)
 {
 	int e = -ret;
 
@@ -31,7 +31,7 @@ static int ax_eeprom_map_err(struct ax_eeprom_dev *dev, int ret, int def)
 	if (ret == -ENOSYS)
 		return ret;
 
-	if (dev->type == AX_EEPROM_BUS_I2C) {
+	if (dev->type == AX_CLIENT_BUS_I2C) {
 		if (e == AX_I2C_ERR_NACK)
 			return -AX_EEPROM_ERR_NOT_FOUND;
 		if (e == AX_I2C_ERR_TIMEOUT)
@@ -50,28 +50,19 @@ static int ax_eeprom_map_err(struct ax_eeprom_dev *dev, int ret, int def)
 	return -def;
 }
 
-int ax_eeprom_read(struct ax_eeprom_dev *dev, uint offset, uint len, u8 *buf)
+int ax_eeprom_read(struct ax_i2c_client *dev, uint offset, uint len, u8 *buf)
 {
 	int ret;
 
 	if (!dev || !buf || !len)
 		return -AX_EEPROM_ERR_INVALID_PARAM;
 
-	switch (dev->type) {
-	case AX_EEPROM_BUS_I2C:
-		ret = ax_i2c_read(dev->bus, dev->addr, offset, len, buf);
-		break;
-	case AX_EEPROM_BUS_I3C:
-		ret = ax_i3c_read(dev->bus, dev->addr, offset, len, buf);
-		break;
-	default:
-		return -AX_EEPROM_ERR_INVALID_PARAM;
-	}
+	ret = ax_i2c_client_read(dev, offset, len, buf);
 
 	return ax_eeprom_map_err(dev, ret, AX_EEPROM_ERR_READ);
 }
 
-int ax_eeprom_write(struct ax_eeprom_dev *dev, uint offset, uint len,
+int ax_eeprom_write(struct ax_i2c_client *dev, uint offset, uint len,
 		    const u8 *buf)
 {
 	int ret;
@@ -79,43 +70,22 @@ int ax_eeprom_write(struct ax_eeprom_dev *dev, uint offset, uint len,
 	if (!dev || !buf || !len)
 		return -AX_EEPROM_ERR_INVALID_PARAM;
 
-	switch (dev->type) {
-	case AX_EEPROM_BUS_I2C:
-		ret = ax_i2c_write(dev->bus, dev->addr, offset, len, (u8 *)buf);
-		if (ret)
-			break;
-		/* Wait for the internal write cycle */
+	ret = ax_i2c_client_write(dev, offset, len, (u8 *)buf);
+	/* Wait for the internal write cycle */
+	if (!ret && dev->type == AX_CLIENT_BUS_I2C)
 		mdelay(AX_EEPROM_WRITE_DELAY_MS);
-		break;
-	case AX_EEPROM_BUS_I3C:
-		ret = ax_i3c_write(dev->bus, dev->addr, offset, len, (u8 *)buf);
-		break;
-	default:
-		return -AX_EEPROM_ERR_INVALID_PARAM;
-	}
 
 	return ax_eeprom_map_err(dev, ret, AX_EEPROM_ERR_WRITE);
 }
 
-int ax_eeprom_init(struct ax_eeprom_dev *dev)
+int ax_eeprom_init(struct ax_i2c_client *dev)
 {
 	int ret;
 
 	if (!dev)
 		return -AX_EEPROM_ERR_INVALID_PARAM;
 
-	switch (dev->type) {
-	case AX_EEPROM_BUS_I2C:
-		ret = ax_i2c_set_bus_speed(dev->bus, AX_EEPROM_I2C_SPEED);
-		break;
-	case AX_EEPROM_BUS_I3C:
-		ret = ax_i3c_bus_init(dev->bus);
-		if (!ret)
-			ret = ax_i3c_attach_dev(dev->bus, dev->addr, 11);
-		break;
-	default:
-		return -AX_EEPROM_ERR_INVALID_PARAM;
-	}
+	ret = ax_i2c_client_init(dev);
 
 	return ax_eeprom_map_err(dev, ret, AX_EEPROM_ERR_INIT);
 }
@@ -167,7 +137,7 @@ static uint eeprom_mt_xfer_len(uint off, uint end, uint page)
 	return n;
 }
 
-static int eeprom_mt_write_range(struct ax_eeprom_dev *dev, uint offset,
+static int eeprom_mt_write_range(struct ax_i2c_client *dev, uint offset,
 								 uint len, uint page, const u8 *buf)
 {
 	uint off = offset, end = offset + len, n;
@@ -187,7 +157,7 @@ static int eeprom_mt_write_range(struct ax_eeprom_dev *dev, uint offset,
 	return 0;
 }
 
-static int eeprom_mt_read_range(struct ax_eeprom_dev *dev, uint offset,
+static int eeprom_mt_read_range(struct ax_i2c_client *dev, uint offset,
 								uint len, u8 *buf)
 {
 	uint off = offset, end = offset + len, n;
@@ -211,7 +181,7 @@ static int eeprom_mt_read_range(struct ax_eeprom_dev *dev, uint offset,
  * Non-destructive EEPROM memory test:
  *   backup -> for each pattern: write, read back, compare -> restore.
  */
-int ax_eeprom_memtest(struct ax_eeprom_dev *dev, uint offset,
+int ax_eeprom_memtest(struct ax_i2c_client *dev, uint offset,
 								 uint len, uint loops, uint page)
 {
 	u8 *backup, *wbuf, *rbuf;
@@ -244,7 +214,7 @@ int ax_eeprom_memtest(struct ax_eeprom_dev *dev, uint offset,
 
 	printf("EEPROM memtest: %s bus %u addr 0x%02x range 0x%02x-0x%02x, "
 		   "page %u, %u loop(s)\n",
-		   dev->type == AX_EEPROM_BUS_I2C ? "i2c" : "i3c",
+		   dev->type == AX_CLIENT_BUS_I2C ? "i2c" : "i3c",
 		   dev->bus, dev->addr, offset, offset + len - 1, page, loops);
 
 	/* Backup original content */

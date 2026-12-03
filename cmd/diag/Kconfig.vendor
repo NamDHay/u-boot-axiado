@@ -25,10 +25,14 @@ config INNO_HDMI
 
 config ANX7688
 	bool "Analogix ANX7688 display bridge support"
-	depends on CDNS_I2C
+	depends on CDNS_I2C || CDNS_I3C
+	depends on CDNS_GPIO
 	help
-	  This config support for the Analogix ANX7688 display bridge
-	  (HDMI bridge layer), accessed over I2C.
+	  This config support for the Analogix ANX7688 HDMI to DisplayPort
+	  (USB Type-C) display bridge (HDMI bridge layer). The chip is
+	  controlled over I2C, from an I2C controller or as a legacy I2C
+	  device on an I3C controller, and its POWER_EN, RESET_N and
+	  HDMI_HPD pins go to GPIOs.
 
 config CDNS_I2C
 	bool "Cadence I2C support"

@@ -13,6 +13,23 @@
 #include "ax_i2c.h"
 #include "ax_cmd_ret.h"
 
+/* Build an I2C client from the <bus> argument; the caller sets addr */
+static int ax_i2c_cli_client(const char *bus_arg, struct ax_i2c_client *client)
+{
+    unsigned long bus = simple_strtoul(bus_arg, NULL, 10);
+
+    if (bus > 0xff) {
+        printf("Invalid I2C bus: %s\n", bus_arg);
+        return -EINVAL;
+    }
+
+    memset(client, 0, sizeof(*client));
+    client->type = AX_CLIENT_BUS_I2C;
+    client->bus = bus;
+
+    return 0;
+}
+
 static int do_ax_i2c_speed(struct cmd_tbl *cmdtp, int flag,
                            int argc, char *const argv[])
 {
@@ -45,16 +62,16 @@ static int do_ax_i2c_scan(struct cmd_tbl *cmdtp, int flag,
     uint addr;
     int ret;
     int found = 0;
-    unsigned int bus;
-    char *endp;
+    struct ax_i2c_client client;
     u8 val;
 
     if (argc != 2)
         return CMD_RET_USAGE;
 
-    bus = simple_strtol(argv[1], &endp, 10);
+    if (ax_i2c_cli_client(argv[1], &client))
+        return CMD_RET_USAGE;
 
-    printf("Scanning I2C_%d bus...\n", bus);
+    printf("Scanning I2C_%d bus...\n", client.bus);
 
     /*
      * 7-bit I2C address range:
@@ -64,7 +81,8 @@ static int do_ax_i2c_scan(struct cmd_tbl *cmdtp, int flag,
      * 0x78 - 0x7F : reserved
      */
     for (addr = 0; addr < 128; addr++) {
-        ret = ax_i2c_read(bus, addr, 0x0, 0x1, &val);
+        client.addr = addr;
+        ret = ax_i2c_read(&client, 0x0, 0x1, &val);
 
         if (ret == 0) {
             printf("0x%02x ", addr);
@@ -95,14 +113,16 @@ static int do_ax_i2c_read(struct cmd_tbl *cmdtp, int flag,
     u8 *buf;
     int ret;
     uint i;
-
+    struct ax_i2c_client client;
     unsigned int bus;
-    char *endp;
 
     if (argc != 5)
         return CMD_RET_USAGE;
 
-    bus  = simple_strtol(argv[1], &endp, 10);
+    if (ax_i2c_cli_client(argv[1], &client))
+        return CMD_RET_USAGE;
+
+    bus  = client.bus;
     addr = hextoul(argv[2], NULL);
     reg  = hextoul(argv[3], NULL);
     len  = hextoul(argv[4], NULL);
@@ -125,7 +145,8 @@ static int do_ax_i2c_read(struct cmd_tbl *cmdtp, int flag,
 
     memset(buf, 0, len);
 
-    ret = ax_i2c_read(bus, addr, reg, len, buf);
+    client.addr = addr;
+    ret = ax_i2c_read(&client, reg, len, buf);
     if (ret) {
         printf("I2C_%d read failed: bus_addr=0x%02x reg=0x%x "
                "len=%u ret=%d (%s)\n",
@@ -161,8 +182,8 @@ static int do_ax_i2c_write(struct cmd_tbl *cmdtp, int flag,
     u8 *buf;
     int ret;
     uint i;
+    struct ax_i2c_client client;
     unsigned int bus;
-    char *endp;
 
     /*
      * argc:
@@ -174,7 +195,10 @@ static int do_ax_i2c_write(struct cmd_tbl *cmdtp, int flag,
     if (argc < 5)
         return CMD_RET_USAGE;
 
-    bus  = simple_strtol(argv[1], &endp, 10);
+    if (ax_i2c_cli_client(argv[1], &client))
+        return CMD_RET_USAGE;
+
+    bus  = client.bus;
     addr = hextoul(argv[2], NULL);
     reg  = hextoul(argv[3], NULL);
 
@@ -194,7 +218,8 @@ static int do_ax_i2c_write(struct cmd_tbl *cmdtp, int flag,
     for (i = 0; i < len; i++)
         buf[i] = hextoul(argv[i + 4], NULL);
 
-    ret = ax_i2c_write(bus, addr, reg, len, buf);
+    client.addr = addr;
+    ret = ax_i2c_write(&client, reg, len, buf);
     if (ret) {
         printf("I2C_%d write failed: bus_addr=0x%02x reg=0x%x "
                "len=%u ret=%d (%s)\n",

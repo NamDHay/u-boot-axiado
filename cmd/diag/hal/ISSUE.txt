@@ -1,0 +1,91 @@
+ISSUE.txt - failed IPs of 'ax_diag run'
+
+Board   : SCM3005 (AX3005 / B0), lab host vdc12@10.7.10.64
+Build   : ax3005_scm3005_defconfig, u-boot-b0.bin md5 33a46c1a15924cba78e4ac09f3d5a2b3
+Run     : 2026-12-01, run_b0.sh + "ax_diag run"
+Result  : PASS 42  FAIL 8  TIMEOUT 0  CRASH 0
+Log     : vdc12@10.7.10.64:/tmp/ax_board_run_b0.log
+
+=======================================================================
+1. LTPI - RX PLL never locks                              hal/ltpi/
+=======================================================================
+Test  : ax_ltpi init; ax_ltpi set gpio 0 1; ax_ltpi get gpio 0
+Result: FAIL[-110] (-ETIMEDOUT) at step 0, 2582 ms
+
+    Polling for TX PLL locked... LOCKED
+    Polling for RX PLL locked... TIMEOUT!
+    LTPI Phy init failed
+
+TX PLL locks, RX PLL does not. The RX side needs a clock from the link
+partner, so this is what an LTPI link with nothing (or nothing driving)
+on the other end looks like. Check first that a partner is attached and
+running; only then suspect axiado_ltpi.c or the PHY setup.
+
+=======================================================================
+2. PCIe x2 - BAR0 address test fails on the endpoint      hal/pcie/
+=======================================================================
+Test  : ax_gpio clear 203; ax_gpio input 37; ax_pcie init 2 4;
+        ax_pcie bar_test 2 1.0.0; ...
+Result: FAIL[24] at step 3 (bar_test), 2421 ms.
+        id_check, link_check and aer were skipped after it.
+
+Link trains and the endpoint enumerates (1e6b:0001, class 0b8000).
+Data bus and byte lane tests pass. The address test fails on BAR0 only:
+
+    [01:00.0 BAR0] address: bus 0x15ba00 exp 0x79acba00 got 0x00000000
+    ... 112 errors, all reading back 0x00000000
+    BAR0 FAIL (112 errors) / BAR2 PASS / BAR4 PASS / ROM PASS
+
+Reads return 0 instead of the written value, in a window around offset
+0x5ba00 of BAR0. BAR2, BAR4 and the ROM use the same path and pass, so
+this is not the whole inbound route. Look at the endpoint-side P2A ATU
+entry for BAR0 (table 0 -> 0x90000000) and at what else uses that DDR
+region: 0x90000000 is also the area ax_memtest writes, and the memtest
+group runs before pcie in diag_list[].
+
+Second observation from the same testcase, not a failure:
+
+    Linkup L0 - Gen4x1 (requested Gen4 x2)
+
+Only one lane trained. link_check (2 1.0.0 4 1) expects x1, so it would
+have passed, but x2 was asked for.
+
+=======================================================================
+3. USB - one port works partly, five find no device       hal/usb/
+=======================================================================
+3a. Port 0 (HS): enumerates, write fails
+Test  : ax_usb stop; ax_usb init port 0 hs; ax_usb info;
+        ax_usb compare 0 0xa0000000 0 1000
+Result: FAIL[1] at step 3, 389 ms
+
+    dev 0: TOSHIBA TransMemory-Mx port 1 HS 30464640 blocks x 512 B
+    USB COMPARE: WRITE failed: -5     (-EIO)
+
+The stick enumerates and ax_usb info reads its capacity, so the xHCI,
+the port and control transfers work. The first bulk OUT transfer fails.
+Look at the bulk-out path in hal/usb/host/xhci_msc.c and at the DMA
+buffer 0xa0000000 the command was given.
+
+3b. Ports 1, 2, 3 (HS) and 4, 5 (SS): no device
+    xhci: v1.10 slots 32 ports 1 ctx 32B scratchpad 0
+    0 storage device(s)
+    usb: no device, expected speed HS   (SS on ports 4 and 5)
+
+The controllers answer (xHCI capability registers read back) but no
+device attaches. Only one stick was plugged in during this run, so this
+is most likely expected. Confirm the bench setup before treating these
+five as driver bugs.
+
+=======================================================================
+Not a diag failure, but seen in this run
+=======================================================================
+HDMI (hal/hdmi/bridge/anx7688.c): the bist passed through the plain PHY
+path, the ANX7688 did not answer:
+
+    ANX7688: no answer on I2C bus 16 addr 0x2c: NACK (-3)
+    HDMI: no display bridge detected (-110)
+
+On the AX3000 board the same bridge answers on I3C bus 7. On this board
+it is on I2C bus 16 (axiado_drm.c, CONFIG_AXIADO_AX3005 branch) and
+NACKs. Either the chip is not fitted here, or it is not powered: the
+bridge POWER_EN/RESET_N pins for AX3005 are 56 and 215 in axiado_drm.c.

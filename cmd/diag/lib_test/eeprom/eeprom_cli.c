@@ -30,7 +30,7 @@ static void ax_eeprom_print_buffer(uint offset, const u8 *buf, uint len)
     }
 }
 
-static int ax_eeprom_cmd_read(struct ax_eeprom_dev *dev, uint offset, uint len)
+static int ax_eeprom_cmd_read(struct ax_i2c_client *dev, uint offset, uint len)
 {
     u8 *buf;
     int ret;
@@ -55,7 +55,7 @@ static int ax_eeprom_cmd_read(struct ax_eeprom_dev *dev, uint offset, uint len)
     return ret;
 }
 
-static int ax_eeprom_cmd_write(struct ax_eeprom_dev *dev, uint offset,
+static int ax_eeprom_cmd_write(struct ax_i2c_client *dev, uint offset,
                                int argc, char *const argv[])
 {
     u8 *buf;
@@ -92,7 +92,9 @@ static int do_ax_eeprom(struct cmd_tbl *cmdtp,
                         int argc,
                         char *const argv[])
 {
-    struct ax_eeprom_dev dev;
+    struct ax_i2c_client dev = {
+        .speed_hz = AX_EEPROM_I2C_SPEED,
+    };
     const char *cmd;
     char *endp;
     uint offset;
@@ -105,9 +107,9 @@ static int do_ax_eeprom(struct cmd_tbl *cmdtp,
     cmd = argv[1];
 
     if (!strncmp(argv[2], "i2c", 3)) {
-        dev.type = AX_EEPROM_BUS_I2C;
+        dev.type = AX_CLIENT_BUS_I2C;
     } else if (!strncmp(argv[2], "i3c", 3)) {
-        dev.type = AX_EEPROM_BUS_I3C;
+        dev.type = AX_CLIENT_BUS_I3C;
     } else {
         printf("Mode not found\n");
         return CMD_RET_USAGE;

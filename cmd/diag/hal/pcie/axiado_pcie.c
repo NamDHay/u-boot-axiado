@@ -172,6 +172,10 @@ static struct axiado_pcie pcie_x2 = {
     .using_iatu = true,
 #endif
     .pf_num = MAX_PF,
+    /*
+     * Each function is an xHCI controller: BAR0 is its register block.
+     * PF0 and PF1 are the USB 3.0 controllers, the others are USB 2.0.
+     */
     .func = {
         {
             .is_usb = true,
@@ -179,8 +183,8 @@ static struct axiado_pcie pcie_x2 = {
             .num_vfs = 0,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1,
-                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1,
+                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_0,
+                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_0,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -194,7 +198,7 @@ static struct axiado_pcie pcie_x2 = {
             .rom = {
                 .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
                 .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
-                .size = SZ_128K, 
+                .size = 0x0, 
             },
         },
         {
@@ -203,8 +207,8 @@ static struct axiado_pcie pcie_x2 = {
             .num_vfs = 0,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2,
-                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2,
+                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_1,
+                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_1,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -218,7 +222,7 @@ static struct axiado_pcie pcie_x2 = {
             .rom = {
                 .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
                 .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
-                .size = SZ_128K, 
+                .size = 0x0, 
             },
         },
         {
@@ -227,8 +231,8 @@ static struct axiado_pcie pcie_x2 = {
             .num_vfs = 0,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3,
-                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3,
+                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_0,
+                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_0,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -242,7 +246,7 @@ static struct axiado_pcie pcie_x2 = {
             .rom = {
                 .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
                 .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
-                .size = SZ_128K, 
+                .size = 0x0, 
             },
         },
         {
@@ -251,8 +255,8 @@ static struct axiado_pcie pcie_x2 = {
             .num_vfs = 0,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
-                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
+                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_1,
+                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_1,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -266,7 +270,7 @@ static struct axiado_pcie pcie_x2 = {
             .rom = {
                 .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
                 .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
-                .size = SZ_128K, 
+                .size = 0x0, 
             },
         },
         {
@@ -275,8 +279,8 @@ static struct axiado_pcie pcie_x2 = {
             .num_vfs = 0,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5,
-                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5,
+                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_2,
+                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_2,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -290,7 +294,7 @@ static struct axiado_pcie pcie_x2 = {
             .rom = {
                 .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
                 .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
-                .size = SZ_128K, 
+                .size = 0x0, 
             },
         },
     },
@@ -648,7 +652,7 @@ static int axiado_pcie_release_reset(struct axiado_pcie *pcie)
 
     printf("%s - x%d\n", __func__, pcie->lanes);
 
-#if defined(CONFIG_AXIADO_AX3000) || defined(CONFIG_AXIADO_MK)
+#if defined(CONFIG_AXIADO_AX3000)
     u32 offset;
     /*
      * TBD: Reset the PCIe controller, only in x1 case. Both x1 and x2
@@ -726,12 +730,11 @@ static int axiado_pcie_configure_controller(struct axiado_pcie *pcie)
     /* 0--EP 1--RP */
     if (pcie->is_root_port) {
         val = PCIE_K_SET_PCIE_PORT_TYPE_SET(val, 1);
-        val = PCIE_K_SET_LINK_SPEED_SET(val, ((0x1 << (pcie->speed - 1)) - 1));
     } else {
-        /* https://axiado-corp.atlassian.net/browse/AXBUGS-2653 */
         val = PCIE_K_SET_PCIE_PORT_TYPE_SET(val, 0);
-        val = PCIE_K_SET_LINK_SPEED_SET(val, ((0x1 << (pcie->speed - 1)) - 1));
     }
+    /* https://axiado-corp.atlassian.net/browse/AXBUGS-2653 */
+    val = PCIE_K_SET_LINK_SPEED_SET(val, ((0x1 << (pcie->speed - 1)) - 1));
 
     if (pcie->pcie_x2) {
         val = PCIE_K_SET_LINK_WIDTH_X2_SET(val, 0x1);
@@ -799,7 +802,7 @@ static int axiado_pcie_config_eq_tunning(struct axiado_pcie *pcie)
         return -AX_PCIE_ERR_PHY_INIT;
     }
 
-#if defined(CONFIG_AXIADO_AX3000) || defined(CONFIG_AXIADO_MK)
+#if defined(CONFIG_AXIADO_AX3000)
     if (IS_PCIE_DEV_BAD) {
         writel(0x80360000, pcie->bridge + REG_PCIE_PIPE_31_0_ADRS_OFFSET);
         writel(0x27000301, pcie->bridge + REG_PCIE_PIPE_63_32_ADRS_OFFSET);
@@ -825,7 +828,7 @@ static int axiado_pcie_config_eq_tunning(struct axiado_pcie *pcie)
 #ifdef CONFIG_AXIADO_AX3005
         val = PCIE_PEX_SPC_SLOT_REG_IMPL_SET(val, 0x1);    // Slot clock configuration                    
         val = PCIE_PEX_SPC_SLOT_CLK_CONFIG_SET(val, 0x1);  // (0:independent, 1:refclk)
-#elif defined(CONFIG_AXIADO_AX3000) || defined(CONFIG_AXIADO_MK)
+#elif defined(CONFIG_AXIADO_AX3000)
         val = (val & ~0x2000) | ((0x0 << 13) & 0x2000);  // Slot clock configuration (0:independent, 1:refclk)
         val = (val & ~0x1000) | ((0x0 << 12) & 0x1000);  // Slot register implemented
 #endif
@@ -1212,7 +1215,8 @@ static int axiado_pcie_setup_a2p_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
     val = EXT_PCIE_X2_OFM_PF_CONFIG_ENABLE_SET(val, 1);
     val = EXT_PCIE_X2_OFM_PF_CONFIG_BASE_ADRS_SIZE_SET(val, ilog2(bar_size) - 1);
     val = EXT_PCIE_X2_OFM_PF_CONFIG_PF_ID_SET(val, pf_num);
-    val = EXT_PCIE_X2_OFM_PF_CONFIG_PCIE_X2_SPACE_SET(val, ((trsl_addr >> 12) & PCIE_ATR_TRSL_ADDR_MASK));
+    /* The field holds the 4 KiB page number, bits 31:12 of the address */
+    val = EXT_PCIE_X2_OFM_PF_CONFIG_PCIE_X2_SPACE_SET(val, (trsl_addr & PCIE_ATR_TRSL_ADDR_MASK) >> 12);
     writel(val, pcie->ext + REG_PCIE_X2_OFM_PF0_CONFIG_ADRS_OFFSET + single_pf_base_reg_size * pf_num);
 
     return 0;
@@ -1374,6 +1378,47 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
         }
         axiado_pcie_alloc_pf_vf_bar(pcie);
     }
+}
+
+/*
+ * Endpoint outbound (AXI -> PCIe) window of one PF:
+ *   AXI <port memory base> + pf * size  ->  host address @host_addr
+ * A2P ATR table @pf is written with the PF selected, as the inbound tables
+ * are. With the internal ATU (x2 port), the OFM entry gives the AXI window
+ * the requester ID of the PF, so DMA from that window goes out as the PF.
+ */
+static int axiado_pcie_ep_outbound(u8 port, u8 pf, u64 host_addr, u64 size,
+        u64 *axi_addr)
+{
+    struct axiado_pcie *pcie = axiado_pcie_get_port(port);
+    u64 off;
+    int ret;
+
+    if (!pcie || !axi_addr)
+        return -AX_PCIE_ERR_INVALID_PARAM;
+    if (pcie->is_root_port || pf >= pcie->pf_num || pf >= TABLE_MAX ||
+            size < SZ_4K || size > SZ_4G || (size & (size - 1)) ||
+            (host_addr & (size - 1)) || (u64)(pf + 1) * size > SZ_4G) {
+        printf("PCIe_x%d PF_%d: bad outbound window 0x%llx [0x%llx]\n",
+                pcie->lanes, pf, host_addr, size);
+        return -AX_PCIE_ERR_INVALID_PARAM;
+    }
+
+    off = (u64)pf * size;
+    axiado_pcie_axi_set_pf(pcie, pf);
+    ret = axiado_pcie_setup_a2p_atu(pcie, pf, off, host_addr, size,
+            PCIE_TX_TX_INF);
+    axiado_pcie_axi_clr(pcie);
+    if (ret)
+        return ret;
+
+    if (pcie->using_iatu && pcie->pcie_x2)
+        axiado_pcie_setup_a2p_intern_atu(pcie, pf, off, size);
+
+    *axi_addr = (pcie->pcie_x1 ? AX3000_MEM_BASE_ADRS_PCIE_X1 :
+            AX3000_MEM_BASE_ADRS_PCIE_X2) + off;
+
+    return 0;
 }
 
 /*
@@ -1685,7 +1730,6 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
         axiado_pcie_msix_init(pcie);
     }
 
-
     /* release PIPE_RST_N for PCIe */
     if (pcie->pcie_x1) {
         val = readl(pcie->ext + REG_PCIE_X1_RESET_CTRL_ADRS_OFFSET);
@@ -1706,7 +1750,6 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
     axiado_pcie_enable_ltssm(pcie);
 
     if (pcie->is_root_port){
-
         /*
          * PERST# must be held asserted for >= 100us (we use 100 ms) and only
          * then released.  
@@ -1984,5 +2027,6 @@ struct ax_pcie_ops pcie = {
     /* .request_msix_handle = axiado_pcie_request_msix_handle, */
 
     .set_msi = axiado_pcie_trigger_msi,
+    .ep_outbound = axiado_pcie_ep_outbound,
     /* .set_msix = axiado_pcie_trigger_msix, */
 };

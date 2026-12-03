@@ -24,15 +24,43 @@
 
 #define AX_BRIDGE_EDID_BLOCK_SIZE   128
 
+/* struct ax_hdmi_bridge_priv pin value for an optional pin that is not wired */
+#define AX_BRIDGE_PIN_NONE          0xff
+
+enum ax_hdmi_bridge_bus_type {
+    AX_BRIDGE_BUS_I2C,
+    AX_BRIDGE_BUS_I3C,
+};
+
+/**
+ * struct ax_hdmi_bridge_priv - uclass information for video bridges
+ *
+ * @sleep_pin:	GPIO to assert to power down the bridge
+ * @reset_pin:	GPIO to assert to reset the bridge
+ * @hotplug_pin:	Optional GPIO to check if bridge is connected
+ *		(AX_BRIDGE_PIN_NONE when not wired)
+ */
+struct ax_hdmi_bridge_priv {
+    u8 sleep_pin;
+    u8 reset_pin;
+    u8 hotplug_pin;
+};
+
+/* How the bridge is reached on its control bus */
+struct ax_hdmi_bridge_dev {
+    struct ax_i2c_client *client;
+    u8 edid_addr;
+    void *priv;
+};
+
 struct ax_hdmi_bridge_ops {
     int (*reset)(void);
-    int (*init)(void);
+    int (*init)(const struct ax_hdmi_bridge_dev *dev);
     int (*deinit)(void);
 
     int (*enable)(void);
     int (*disable)(void);
 
-    int (*get_chip_id)(u32 *id);        /* identity check over I2C */
     int (*get_hpd)(bool *connected);
     int (*get_status)(u32 *status);     /* AX_BRIDGE_STATUS_* */
 
@@ -47,14 +75,9 @@ static inline int ax_hdmi_bridge_reset(void)
     return AX_HDMI_CALL(hdmi_bridge, reset);
 }
 
-static inline int ax_hdmi_bridge_init(void)
+static inline int ax_hdmi_bridge_init(const struct ax_hdmi_bridge_dev *dev)
 {
-    return AX_HDMI_CALL(hdmi_bridge, init);
-}
-
-static inline int ax_hdmi_bridge_deinit(void)
-{
-    return AX_HDMI_CALL(hdmi_bridge, deinit);
+    return AX_HDMI_CALL(hdmi_bridge, init, dev);
 }
 
 static inline int ax_hdmi_bridge_enable(void)
@@ -65,11 +88,6 @@ static inline int ax_hdmi_bridge_enable(void)
 static inline int ax_hdmi_bridge_disable(void)
 {
     return AX_HDMI_CALL(hdmi_bridge, disable);
-}
-
-static inline int ax_hdmi_bridge_get_chip_id(u32 *id)
-{
-    return AX_HDMI_CALL(hdmi_bridge, get_chip_id, id);
 }
 
 static inline int ax_hdmi_bridge_get_hpd(bool *connected)

@@ -27,6 +27,7 @@
  */
 #define HDMI_VBIST        (0xc9 << 2)
  
+#define HDMI_HDP          (0x0c8 << 2)
 #define HDMI_SYNC_REG     (0x0ce << 2)
 #define HDMI_PLL0         (0x1a0 << 2)
 #define HDMI_PLL11        (0x1aa << 2)
