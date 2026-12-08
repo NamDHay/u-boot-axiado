@@ -14,7 +14,11 @@
 #include "ax_sgpio.h"
 #include "ax_pinmux.h"
 
+#if defined(CONFIG_TARGET_MK)
+#define CONFIG_MAX_SGPIO        3
+#else
 #define CONFIG_MAX_SGPIO        2
+#endif
 #define CONFIG_SGPIO_BUS_FREQ      100000000   /* 100MHz */
 /* #define CONFIG_SGPIO_SPEED      12000000    /1* 12MHz *1/ */
 /* #define CONFIG_SGPIO_SPEED      10000000    /1* 10MHz *1/ */
@@ -70,10 +74,19 @@ struct axiado_sgpio {
     int speed;
 };
 
+#if defined(CONFIG_TARGET_MK)
+/* SGPIO0, SGPIO_1: SP0. SGPIO1: SP2. IRQ numbers are not in the address map */
+static struct axiado_sgpio sgpio_dev[CONFIG_MAX_SGPIO] = {
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SGPIO0 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SGPIO_1 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SGPIO1 },
+};
+#else
 static struct axiado_sgpio sgpio_dev[CONFIG_MAX_SGPIO] = {
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SGPIO_0, .irq = 157 },
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SGPIO_1, .irq = 158 },
 };
+#endif
 
 void axiado_sgpio_interrupt_handler(void *arg)
 {

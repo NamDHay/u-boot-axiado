@@ -173,19 +173,37 @@ static struct axiado_pcie pcie_x2 = {
 #endif
     .pf_num = MAX_PF,
     /*
-     * Each function is an xHCI controller: BAR0 is its register block.
-     * PF0 and PF1 are the USB 3.0 controllers, the others are USB 2.0.
+     * Every function: BAR0/1 (PF and VF) and ROM are DDR windows, each function
+     * with different power-of-two sizes (PF/VF/ROM):
+     *   PF0 64K/128K/32K   PF1 256K/64K/64K   PF2 1M/256K/256K
+     *   PF3 128K/1M/16K    PF4 2M/32K/512K
+     * Function n uses DDR_LO + 256M * (n + 1): PF BAR +0, VF BAR +16M, ROM +32M.
+     * The internal ATU keeps only address bits [43:24] of a PF/VF BAR base
+     * (see axiado_pcie_setup_p2a_intern_atu()), so those bases are 16M aligned.
      */
     .func = {
         {
-            .is_usb = true,
             .vf_num = 0,
-            .num_vfs = 0,
+            .num_vfs = 1,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_0,
-                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_0,
-                    .size = SZ_1M, 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1,
+                    .size = SZ_64K, 
+                    .flags = PCI_BAR_MEM_TYPE_64,
+                },
+                { 
+                    .size = 0x0, 
+                },
+                { 
+                    .size = 0x0, 
+                },
+            },
+            .vf = {
+                { 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_16M,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_16M,
+                    .size = SZ_128K, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
                 { 
@@ -196,20 +214,33 @@ static struct axiado_pcie pcie_x2 = {
                 },
             },
             .rom = {
-                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
-                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_1M,
-                .size = 0x0, 
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_32M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 1 + SZ_32M,
+                .size = SZ_32K, 
             },
         },
         {
-            .is_usb = true,
             .vf_num = 1,
-            .num_vfs = 0,
+            .num_vfs = 1,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_1,
-                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB3P0_1,
-                    .size = SZ_1M, 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2,
+                    .size = SZ_256K, 
+                    .flags = PCI_BAR_MEM_TYPE_64,
+                },
+                { 
+                    .size = 0x0, 
+                },
+                { 
+                    .size = 0x0, 
+                },
+            },
+            .vf = {
+                { 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_16M,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_16M,
+                    .size = SZ_64K, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
                 { 
@@ -220,19 +251,18 @@ static struct axiado_pcie pcie_x2 = {
                 },
             },
             .rom = {
-                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
-                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_1M,
-                .size = 0x0, 
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_32M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 2 + SZ_32M,
+                .size = SZ_64K, 
             },
         },
         {
-            .is_usb = true,
             .vf_num = 2,
-            .num_vfs = 0,
+            .num_vfs = 1,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_0,
-                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_0,
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -243,20 +273,47 @@ static struct axiado_pcie pcie_x2 = {
                     .size = 0x0, 
                 },
             },
+            .vf = {
+                { 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_16M,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_16M,
+                    .size = SZ_256K, 
+                    .flags = PCI_BAR_MEM_TYPE_64,
+                },
+                { 
+                    .size = 0x0, 
+                },
+                { 
+                    .size = 0x0, 
+                },
+            },
             .rom = {
-                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
-                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_1M,
-                .size = 0x0, 
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_32M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 3 + SZ_32M,
+                .size = SZ_256K, 
             },
         },
         {
-            .is_usb = true,
             .vf_num = 3,
-            .num_vfs = 0,
+            .num_vfs = 1,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_1,
-                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_1,
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4,
+                    .size = SZ_128K, 
+                    .flags = PCI_BAR_MEM_TYPE_64,
+                },
+                { 
+                    .size = 0x0, 
+                },
+                { 
+                    .size = 0x0, 
+                },
+            },
+            .vf = {
+                { 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_16M,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_16M,
                     .size = SZ_1M, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
@@ -268,20 +325,33 @@ static struct axiado_pcie pcie_x2 = {
                 },
             },
             .rom = {
-                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
-                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_1M,
-                .size = 0x0, 
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_32M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 4 + SZ_32M,
+                .size = SZ_16K, 
             },
         },
         {
-            .is_usb = true,
             .vf_num = 4,
-            .num_vfs = 0,
+            .num_vfs = 1,
             .pf = {
                 { 
-                    .bus_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_2,
-                    .phys_start = (void __iomem *)AX3000_CSR_BASE_ADRS_USB2P0_2,
-                    .size = SZ_1M, 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5,
+                    .size = SZ_2M, 
+                    .flags = PCI_BAR_MEM_TYPE_64,
+                },
+                { 
+                    .size = 0x0, 
+                },
+                { 
+                    .size = 0x0, 
+                },
+            },
+            .vf = {
+                { 
+                    .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_16M,
+                    .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_16M,
+                    .size = SZ_32K, 
                     .flags = PCI_BAR_MEM_TYPE_64,
                 },
                 { 
@@ -292,9 +362,9 @@ static struct axiado_pcie pcie_x2 = {
                 },
             },
             .rom = {
-                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
-                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_1M,
-                .size = 0x0, 
+                .bus_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_32M,
+                .phys_start = (void __iomem *)AX3000_MEM_BASE_ADRS_DDR_LO + SZ_256M * 5 + SZ_32M,
+                .size = SZ_512K, 
             },
         },
     },
@@ -1184,9 +1254,8 @@ static int axiado_pcie_setup_p2a_atu(struct axiado_pcie *pcie, u8 table_num, u64
     writel((uint32_t)(((uint64_t)trsl_mask >> 32) & 0xFFFFFFFF),
             pcie->bridge + (offset + PCIE_ATR_TRSL_MASK_OFFSET + sizeof(uint32_t)));
 
-    printf("P2A entry [table: %d]: 0x%010llx %s 0x%010llx [0x%010llx] (param: %d)\n",
-            table_num, src_addr, (trsl_param & PCIE_ATR_TRSL_DIR) ? "<-" : "->",
-            trsl_addr, (u64)window_size, trsl_param);
+    printf("ATU P2A entry [PF_0 - BAR_%d]: pf_base 0x%010llx [0x%010llx]\n",
+            table_num, trsl_addr, (u64)window_size);
 
     return 0;
 }
@@ -1232,22 +1301,37 @@ static int axiado_pcie_setup_p2a_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
     u64 single_bar_base_reg_size;
     u64 single_pf_vf_reg_size;
     u64 single_pf_vf_bar_reg_size;
+    u64 single_pf_vf_config_reg_size;
+    u64 single_pf_vf_bar_config_reg_size;
+    u64 single_pf_vf_base_reg_size;
+    u64 single_pf_vf_bar_base_reg_size;
 
-    printf("Internal ATU P2A entry [PF_%d - BAR_%d] - pf_base 0x%010llx [0x%010lx]\n\r", pf_num, bar_num,
-            pf_base, pf_bar_size);
+    u32 num_vfs;
+    u32 vf_bar_granularity;
 
-    single_pf_config_reg_size =
-        REG_PCIE_X2_IATU_PF1_BAR0_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_CONFIG_ADRS_OFFSET;
+    printf("Internal ATU P2A entry [PF_%d - BAR_%d]:  pf_base 0x%010llx [0x%010lx]\n\r", 
+            pf_num, bar_num, pf_base, pf_bar_size);
+
+    axiado_pcie_setup_p2a_atu(pcie, bar_num,
+            (u64)0x0,
+            (u64)0x0,
+            (u64)pcie->func[pf_num].pf[bar_num/2].size,
+            AXI4_MSTR_NUM_0);
+
+    single_pf_config_reg_size = REG_PCIE_X2_IATU_PF1_BAR0_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_CONFIG_ADRS_OFFSET;
     single_pf_base_reg_size = REG_PCIE_X2_IATU_PF1_BAR0_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_BASE_ADRS_OFFSET;
 
-    single_bar_config_reg_size =
-        REG_PCIE_X2_IATU_PF0_BAR1_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_CONFIG_ADRS_OFFSET;
+    single_bar_config_reg_size = REG_PCIE_X2_IATU_PF0_BAR1_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_CONFIG_ADRS_OFFSET;
     single_bar_base_reg_size = REG_PCIE_X2_IATU_PF0_BAR1_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_BAR0_BASE_ADRS_OFFSET;
 
-    single_pf_vf_reg_size =
-        REG_PCIE_X2_IATU_PF1_VF_BAR0_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
-    single_pf_vf_bar_reg_size =
-        REG_PCIE_X2_IATU_PF0_VF_BAR1_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
+    single_pf_vf_reg_size = REG_PCIE_X2_IATU_PF1_VF_BAR0_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
+    single_pf_vf_bar_reg_size = REG_PCIE_X2_IATU_PF0_VF_BAR1_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
+
+    single_pf_vf_config_reg_size = REG_PCIE_X2_IATU_PF1_VF_BAR0_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_CONFIG_ADRS_OFFSET;
+    single_pf_vf_bar_config_reg_size = REG_PCIE_X2_IATU_PF0_VF_BAR1_CONFIG_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_CONFIG_ADRS_OFFSET;
+
+    single_pf_vf_base_reg_size = REG_PCIE_X2_IATU_PF1_VF_BAR0_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
+    single_pf_vf_bar_base_reg_size = REG_PCIE_X2_IATU_PF0_VF_BAR1_BASE_ADRS_OFFSET - REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET;
 
     val = readl(pcie->ext + REG_PCIE_X2_IATU_PF0_BAR0_CONFIG_ADRS_OFFSET +
             single_pf_config_reg_size * pf_num +
@@ -1266,12 +1350,30 @@ static int axiado_pcie_setup_p2a_intern_atu(struct axiado_pcie *pcie, u8 pf_num,
             single_pf_base_reg_size * pf_num +
             single_bar_base_reg_size * bar_num);
 
-    if (!pcie->func[pf_num].pf[bar_num/2].size)
+    num_vfs = pcie->func[pf_num].num_vfs;
+    if (!num_vfs)
         return 0;
+
+    vf_bar_size = pcie->func[pf_num].vf[bar_num/2].size;
+    if (!vf_bar_size)
+        return -EINVAL;
+
+    printf("\t\t\t\t\tvf_base 0x%010llx [0x%010lx]\n\r", 
+            vf_base, vf_bar_size);
+
+    vf_bar_granularity = vf_bar_size / num_vfs;
+    val = readl(pcie->ext + REG_PCIE_X2_IATU_PF0_VF_BAR0_CONFIG_ADRS_OFFSET +
+            single_pf_vf_config_reg_size * pf_num + single_pf_vf_bar_config_reg_size * bar_num);
+    val = EXT_PCIE_X2_IATU_PF_VF_CONFIG_ENABLE_SET(val, 0x1);
+    val = EXT_PCIE_X2_IATU_PF_VF_CONFIG_BASE_ADDR_SIZE_SET(val, ilog2(vf_bar_size * num_vfs));
+    val = EXT_PCIE_X2_IATU_PF_VF_CONFIG_GRANULARITY_SET(val, ilog2(vf_bar_size));
+    writel(val, pcie->ext + 
+            REG_PCIE_X2_IATU_PF0_VF_BAR0_CONFIG_ADRS_OFFSET + single_pf_vf_config_reg_size * pf_num +
+            single_pf_vf_bar_config_reg_size * bar_num);
 
     val = readl(pcie->ext + REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET +
             single_pf_vf_reg_size * pf_num + single_pf_vf_bar_reg_size * bar_num);
-    /* val = EXT_PCIE_X2_IATU_PF_VF_BASE_ADDR_SET(val, (vf_base & 0xFFFFF000) >> 12); */
+    val = EXT_PCIE_X2_IATU_PF_VF_BASE_ADDR_SET(val, (vf_base >> 12) & PCIE_ATR_TRSL_ADDR_MASK);
     writel(val, pcie->ext +
             REG_PCIE_X2_IATU_PF0_VF_BAR0_BASE_ADRS_OFFSET + single_pf_vf_reg_size * pf_num +
             single_pf_vf_bar_reg_size * bar_num);
@@ -1299,16 +1401,19 @@ static int axiado_pcie_setup_p2a_rom_intern_atu(struct axiado_pcie *pcie, u8 pf_
 
     val = readl(pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_CONFIG_ADRS_OFFSET + single_pf_cfg_adrs_size * pf_num);
-    val = EXT_PCIE_X2_IATU_PF_CONFIG_ENABLE_SET(val, 0x1);
-    val = EXT_PCIE_X2_IATU_PF_CONFIG_BASE_ADDR_SIZE_SET(val, ilog2(exp_rom_size));
+    val = EXT_PCIE_X2_ROM_EXP_CONFIG_ENABLE_SET(val, 0x1);
+    val = EXT_PCIE_X2_ROM_EXP_CONFIG_BASE_ADRS_SIZE_SET(val, ilog2(exp_rom_size));
     writel(val, pcie->ext + REG_PCIE_X2_IATU_PF0_ROM_EXP_CONFIG_ADRS_OFFSET +
             single_pf_cfg_adrs_size * pf_num);
 
     val = readl(pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_BASE_ADRS_OFFSET + single_pf_base_adrs_size * pf_num);
-    val = EXT_PCIE_X2_IATU_PF_BASE_ADDR_SET(val, (rom_dst_addr & 0xFFFFF000) >> 12);
+    val = EXT_PCIE_X2_ROM_EXP_BASE_SET(val, (rom_dst_addr >> 12) & PCIE_ATR_TRSL_ADDR_MASK);
     writel(val, pcie->ext +
             REG_PCIE_X2_IATU_PF0_ROM_EXP_BASE_ADRS_OFFSET + single_pf_base_adrs_size * pf_num);
+
+    printf("Internal ATU P2A entry [PF_%d - ROM]:  base 0x%010llx [0x%010lx]\n\r", 
+            pf_num, rom_dst_addr, exp_rom_size);
 
     return 0;
 }
@@ -1327,11 +1432,11 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
                     PCIE_TX_TX_INF);
         }
 
-        axiado_pcie_setup_p2a_atu(pcie, 0,
-                AX3000_MEM_BASE_ADRS_DDR_LO + SZ_1G,
-                AX3000_MEM_BASE_ADRS_DDR_LO + SZ_1G,
-                SZ_1G,
-                AXI4_MSTR_NUM_0);
+        /* axiado_pcie_setup_p2a_atu(pcie, 0, */
+        /*         AX3000_MEM_BASE_ADRS_DDR_LO + SZ_1G, */
+        /*         AX3000_MEM_BASE_ADRS_DDR_LO + SZ_1G, */
+        /*         SZ_1G, */
+        /*         AXI4_MSTR_NUM_0); */
     } else {
         printf("Config %d function for PCIe_x%d\n", pcie->pf_num, pcie->lanes);
         for (pf = 0; pf < pcie->pf_num; pf++) {
@@ -1373,7 +1478,6 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
                         (u64)pcie->func[pf].rom.phys_start,
                         (u64)pcie->func[pf].rom.size);
             }
-
             axiado_pcie_axi_clr(pcie);
         }
         axiado_pcie_alloc_pf_vf_bar(pcie);
@@ -1454,6 +1558,7 @@ static void axiado_pcie_handle_msi_irq(struct axiado_pcie *pcie)
         writel(status, pcie->bridge + ISTATUS_MSI);
 
         for_each_set_bit(bit, &status, INT_PCI_MSI_NR) {
+            printf("MSI_%d\n", bit);
             if (pcie->msi[bit].handler)
                 pcie->msi[bit].handler(pcie->msi[bit].arg);
             else
@@ -1727,7 +1832,7 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
         axiado_pcie_config_class_code(pcie);
         axiado_pcie_config_vendor_dev_id(pcie);
 
-        axiado_pcie_msix_init(pcie);
+        /* axiado_pcie_msix_init(pcie); */
     }
 
     /* release PIPE_RST_N for PCIe */
@@ -2022,9 +2127,10 @@ struct ax_pcie_ops pcie = {
     .mem_read = axiado_pcie_mem_read,
     .mem_write = axiado_pcie_mem_write,
     .debug_print = axiado_pcie_debug_print,
+
+    /* MSI & MSI-X use the same interrupt vector */
     .request_msi_handle = axiado_pcie_request_msi_handle,
     .release_msi_handle = axiado_pcie_release_msi_handle,
-    /* .request_msix_handle = axiado_pcie_request_msix_handle, */
 
     .set_msi = axiado_pcie_trigger_msi,
     .ep_outbound = axiado_pcie_ep_outbound,

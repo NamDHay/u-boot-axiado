@@ -202,12 +202,8 @@ int board_init(void)
     return 0;
 }
 
-#define AX3000_CSR_BASE_ADRS_CLKRST 0x40000000
 void reset_cpu(void)
 {
-    writel(0xFFFFFF00, AX3000_CSR_BASE_ADRS_CLKRST + 0x4C);
-
-    writel(0xFFFFFF03, AX3000_CSR_BASE_ADRS_CLKRST + 0x4C);
 }
 
 void enable_caches(void)

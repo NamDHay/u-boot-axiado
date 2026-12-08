@@ -34,7 +34,6 @@ struct diag_test diag_list[] = {
         "mem",
         "mem diagnostic test",
         .test = {
-            /* { "ax_memtest 0x40200000 0x100000 1", 10000, 0 }, */
             { "ax_memtest 0x90000000 0x100000 1", 10000, 0 }
         }
     },
@@ -109,8 +108,6 @@ struct diag_test diag_list[] = {
         "i2c diagnostic test",
         .test = {
 #ifdef CONFIG_CMD_AX_VSENS
-            /* { "ax_mpm read i2c 16 0x30", 5000, 0 }, */
-
             { "ax_ina read i2c 16 0x41", 5000, 0 },
             { "ax_ina read i2c 16 0x42", 5000, 0 },
             { "ax_ina read i2c 16 0x43", 5000, 0 },
@@ -189,19 +186,19 @@ struct diag_test diag_list[] = {
         "pcie",
         "pcie diagnostic test",
         .test = {
-            { "ax_gpio input 34; ax_pcie_ep init 1 4", 10000, 0 },
             /*
              * Checks run from the root port (port 2, x2) against the endpoint
              * on bus 1 (port 1, x1: Axiado vendor 0x1e6b, device ID = lanes = 1,
              * Trusted Services class 0x0b8000).
              */
+            { "ax_gpio input 34; ax_pcie_ep init 1 4", 10000, 0 },
             { "ax_gpio clear 203; ax_gpio input 37; ax_pcie init 2 4; "
-              "ax_pcie bar_test 2 1.0.0; "
+              "ax_pcie bar_test 2 1.0.0, 0x100; "
               "ax_pcie id_check 2 1.0.0 1e6b 1; "
               "ax_pcie id_check 2 1.0.0 1e6b 1 0b8000; "
               "ax_pcie link_check 2 1.0.0 4 1; "
+              "ax_pcie aer 2 1.0.0; "
               , 150000, 0 },
-              /* "ax_pcie aer 2 1.0.0", 150000, 0 }, */
 
 #ifdef CONFIG_CMD_AX_NVME
             /* { "ax_nvme init 1; ax_nvme compare 0 100", 10000, 0 }, */
@@ -210,15 +207,6 @@ struct diag_test diag_list[] = {
         }
     },
 #endif
-
-/* #ifdef CONFIG_CMD_AX_PWM */
-/*     { */
-/*         "pwm", */
-/*         "pwm diagnostic test", */
-/*         .test = { */
-/*         } */
-/*     }, */
-/* #endif */
 
 #ifdef CONFIG_CMD_AX_RTC
     {
@@ -235,6 +223,7 @@ struct diag_test diag_list[] = {
         "sgmii",
         "sgmii diagnostic test",
         .test = {
+            { "ax_eth sgmii external all", 20000, 0 },
         }
     },
 #endif
@@ -267,10 +256,6 @@ struct diag_test diag_list[] = {
         "usb",
         "usb diagnostic test",
         .test = {
-            /*
-             * Low priority, see hal/ISSUE.txt: port 0 enumerates but the
-             * first bulk write fails, ports 1-5 have no device on the bench.
-             */
             { "ax_usb stop; ax_usb init port 0 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 },
             /* { "ax_usb stop; ax_usb init port 1 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 }, */
             /* { "ax_usb stop; ax_usb init port 2 hs; ax_usb info; ax_usb compare 0 0xa0000000 0 1000", 7000, 0 }, */

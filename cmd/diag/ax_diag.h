@@ -7,7 +7,12 @@
 #ifndef __DIAG_H
 #define __DIAG_H
 
-#ifdef CONFIG_AXIADO_AX3005
+/* mk (TARGET_MK) also sets AXIADO_AX3005, so test it first */
+#if defined(CONFIG_TARGET_MK)
+#include "hal/base/mK/ax3000_base_adrs.h"
+#include "hal/base/mK/ax3000_slo_base_adrs.h"
+#define CONFIG_NR_CPUS  1
+#elif defined(CONFIG_AXIADO_AX3005)
 #include "hal/base/Ultra/ax3000_base_adrs.h"
 #include "hal/base/Ultra/ax3000_slo_base_adrs.h"
 #define CONFIG_NR_CPUS  4

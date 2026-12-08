@@ -7,10 +7,10 @@ config TARGET_SCM3005
 	  Based on the Axiado AX3005 quad-core ARMv8 Cortex-A53 SoC.
 
 config TARGET_MK
-	bool "Support Axiado AX3005 running from the A53 OCM (mk)"
+	bool "Support Axiado mK running from the A35 OCM (mk)"
 	help
-	  AX3005 board whose U-Boot is linked and runs in the 1 MiB A53
-	  OCM at 0x40200000 instead of DDR, without relocation
+	  mK board whose U-Boot is linked and runs in the 2 MiB A35
+	  OCM at 0x80200000 instead of DDR, without relocation
 	  (CONFIG_SKIP_RELOCATE), so it works before DDR is trained.
 
 source "board/axiado/scm3005/Kconfig"

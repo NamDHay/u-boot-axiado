@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-24 Axiado Corporation (or its affiliates). All rights reserved.
+ * Copyright (c) 2021-26 Axiado Corporation (or its affiliates). All rights reserved.
  *
  * Use, modification and redistribution of this file is subject to your possession
  * of a valid End User License Agreement (EULA) for the Axiado Product of which
@@ -11,313 +11,352 @@
 
 /**
  * @file ax3000_base_adrs.h
- * @brief This file contains the Axiado Base Address registers for Rev B0
- * 
+ * @brief Axiado mK base addresses, as seen from the A35 (mK Base Addr View).
+ *
+ * Source: doc/mK_Base_addr.md. Slow peripherals SP0-SP2 (0x81000000 -
+ * 0x813FFFFF) are in ax3000_slo_base_adrs.h. Entries below 0x80000000 are
+ * the SV (R52/SVC) local view, reachable over a mini-NoC only from those cores.
  */
 
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
 
-#define AX3000_CSR_BASE_ADRS_SVC		0x30000000
-#define AX3000_MEM_BASE_ADRS_R52_SRAM	0x30100000
-#define AX3000_CSR_BASE_ADRS_R52_PERIPH 0x30160000
-#define AX3000_CSR_BASE_ADRS_ALGO		0x30200000
-#define AX3000_MEM_BASE_ADRS_VLTEXT		0x30280000
-#define AX3000_MEM_BASE_ADRS_R52_TCM	0x31000000
-
-/** <Start and End Addresses for Slow peripheral 0 */
-#define AX3000_CSR_BASE_ADRS_SP_0 0x33000000
-
-/** <Start and End Addresses for Slow peripheral 0 */
-#define AX3000_CSR_BASE_ADRS_SP_1 0x33100000
-
-/** <Start and End Addresses for Slow peripheral 0 */
-#define AX3000_CSR_BASE_ADRS_SP_2 0x33200000
-
-/** <Start and End Addresses for Slow peripheral 0 */
-#define AX3000_CSR_BASE_ADRS_SP_3 0x33300000
-#define AX3000_CSR_END_ADRS_SP_3  0x333FFFFF
-
-#define AX3000_CSR_BASE_ADRS_R52_SMMU 0x33F00000
-
-/** <Start and End Addresses for CLKRST */
-#define AX3000_CSR_BASE_ADRS_CLKRST 0x40000000
-#define AX3000_CSR_END_ADRS_CLKRST	0x40001FFF
-
-/** <Start and End Addresses for DDRCTRL */
-#define AX3000_CSR_BASE_ADRS_DDRCTRL 0x40010000
-#define AX3000_CSR_END_ADRS_DDRCTRL	 0x40010FFF
-
-/** <Start and End Addresses for DDRPHY */
-#define AX3000_CSR_BASE_ADRS_DDRPHY 0x40020000
-#define AX3000_CSR_END_ADRS_DDRPHY	0x40020FFF
-
-/** <Start and End Addresses for NOC */
-#define AX3000_CSR_BASE_ADRS_NOC 0x40100000
-#define AX3000_CSR_END_ADRS_NOC	 0x401FFFFF
-
-/** <Start and End Addresses for SRAM */
-#define AX3000_MEM_BASE_ADRS_SRAM 0x40200000
-#define AX3000_MEM_END_ADRS_SRAM  0x402FFFFF
-
-/** <Start and End Addresses for SP_SMMU */
-#define AX3000_CSR_BASE_SP_SMMU 0x40300000
-#define AX3000_CSR_END_SP_SMMU	0x4040FFFF
-
-/** <Start and End Addresses for GIC */
-#define AX3000_CSR_BASE_ADRS_GIC 0x40400000
-#define AX3000_CSR_END_ADRS_GIC	 0x403FFFFF
-
-/** <Start and End Addresses for GPU*/
-#define AX3000_CSR_BASE_ADRS_GPU 0x40900000
-#define AX3000_CSR_END_ADRS_GPU	 0x4090FFFF
-
-/** <Start and End Addresses for SPI */
-#define AX3000_CSR_BASE_ADRS_SPI 0x40A00000
-#define AX3000_CSR_END_ADRS_SPI	 0x40A03FFF
-
-/** <Start and End Addresses for DISP */
-#define AX3000_CSR_BASE_ADRS_DISP 0x40C00000
-#define AX3000_CSR_END_ADRS_DISP  0x40C0FFFF
-
-/** <Start and End Addresses for DISP_SUB */
-#define AX3000_CSR_BASE_ADRS_DSUB 0x40C10000
-#define AX3000_CSR_END_ADRS_DSUB  0x40C11FFF
-
-/** <Start and End Addresses for DISP_SMMU */
-#define AX3000_CSR_BASE_DISP_SMMU 0x40C20000
-#define AX3000_CSR_END_DISP_SMMU  0x40C2FFFF
-
-/** <Start and End Addresses for SMMU */
-#define AX3000_CSR_BASE_ADRS_SMMU 0x40D00000
-#define AX3000_CSR_END_ADRS_SMMU  0x40DFFFFF
-
-/** <Start and End Addresses for DMA */
-#define AX3000_CSR_BASE_ADRS_DMA 0x40E00000
-#define AX3000_CSR_END_ADRS_DMA	 0x40E00FFF
-
-/** <Start and End Addresses for USB2P_0 */
-#define AX3000_CSR_BASE_ADRS_USB2P_0 0x41000000
-#define AX3000_CSR_END_ADRS_USB2P_0	 0x410FFFFF
-
-/** <Start and End Addresses for USB2P_1 */
-#define AX3000_CSR_BASE_ADRS_USB2P0_1 0x41100000
-#define AX3000_CSR_END_ADRS_USB2P0_1  0x411FFFFF
-
-/** <Start and End Addresses for USB2P_1 */
-#define AX3000_CSR_BASE_ADRS_USB2P0_2 0x41200000
-#define AX3000_CSR_END_ADRS_USB2P0_2  0x412FFFFF
-
-/** <Start and End Addresses for USB2P_1 */
-#define AX3000_CSR_BASE_ADRS_USB2P0_3 0x41300000
-#define AX3000_CSR_END_ADRS_USB2P0_3  0x413FFFFF
-
-/** <Start and End Addresses for USB3P_0 */
-#define AX3000_CSR_BASE_ADRS_USB3P0_0 0x41400000
-#define AX3000_CSR_END_ADRS_USB3P0_0  0x414FFFFF
-
-/** <Start and End Addresses for USB3P_1 */
-#define AX3000_CSR_BASE_ADRS_USB3P0_1 0x41500000
-#define AX3000_CSR_END_ADRS_USB3P0_1  0x415FFFFF
-
-/** <Start and End Addresses for USB_SMMU */
-#define AX3000_CSR_BASE_USB_SMMU 0x41600000
-#define AX3000_CSR_END_USB_SMMU	 0x4160FFFF
-
-/** <Start and End Addresses for VLT */
-#define AX3000_CSR_BASE_ADRS_VLT 0x42000000
-#define AX3000_CSR_END_ADRS_VLT	 0x420FFFFF
-
-/** <Start and End Addresses for EIP */
-#define AX3000_CSR_BASE_ADRS_EIP 0x43000000
-#define AX3000_CSR_END_ADRS_EIP	 0x430FFFFF
-
-/** <Start and End Addresses for HCP */
-#define AX3000_CSR_BASE_ADRS_HCP 0x43100000
-#define AX3000_CSR_END_ADRS_HCP	 0x43103FFF
-
-/** <Start and End Addresses for HCP_SMMU */
-#define AX3000_CSR_BASE_HCP_SMMU 0x43110000
-#define AX3000_CSR_END_HCP_SMMU	 0x4311FFFF
-
-/** <Start and End Addresses for FRM_MAIN_TO_FWL_MINI */
-#define AX3000_MEM_BASE_ADRS_FRM_MAIN_TO_FWL_MINI 0x44000000
-
-/** <Start and End Addresses for FNP_FWL */
-#define AX3000_CSR_BASE_ADRS_FNPFWL 0x44100000
-#define AX3000_CSR_END_ADRS_FNPFWL	0x441FFFFF
-
-/** <Start and End Addresses for FWL_SMMU */
-#define AX3000_CSR_BASE_FWL_SMMU 0x44200000
-#define AX3000_CSR_END_FWL_SMMU	 0x4420FFFF
-
-/** <Start and End Addresses for FWL_M55 */
-#define AX3000_CSR_BASE_ADRS_FWL_M55 0x44210000
-#define AX3000_CSR_END_ADRS_FWL_M55	 0x44210FFF
-
-/** <Start and End Addresses for FWL_SRAM */
-#define AX3000_MEM_BASE_ADRS_FWL_SRAM 0x44300000
-#define AX3000_MEM_END_ADRS_FWL_SRAM  0x4437FFFF
-
-/** <Start and End Addresses for PCIE_X2 */
-#define AX3000_CSR_BASE_ADRS_PCIE_X2 0x45000000
-#define AX3000_CSR_END_ADRS_PCIE_X2	 0x4503FFFF
-
-/** <Start and End Addresses for PCIE_EXT_X2 */
-#define AX3000_CSR_BASE_ADRS_PCIE_EXT_X2 0x45040000
-#define AX3000_CSR_END_ADRS_PCIE_EXT_X2	 0x45040FFF
-
-/** <Start and End Addresses for  PCIE_MBX_X2 */
-#define AX3000_CSR_BASE_ADRS_PCIE_MBX_X2 0x45080000
-#define AX3000_CSR_END_ADRS_PCIE_MBX_X2	 0x450FFFFF
-
-/** <Start and End Addresses for PCI_PHY_X2 */
-#define AX3000_CSR_BASE_ADRS_PCIE_PHY_X2 0x45100000
-#define AX3000_CSR_END_ADRS_PCIE_PHY_X2	 0x45103FFF
-
-/** <Start and End Addresses for PCIE_X2_SMMU */
-#define AX3000_CSR_BASE_PCIE_X2_SMMU 0x45110000
-#define AX3000_CSR_END_PCIE_X2_SMMU	 0x4511FFFF
-
-/** <Start and End Addresses for PCIE_X1 */
-#define AX3000_CSR_BASE_ADRS_PCIE_X1 0x45200000
-#define AX3000_CSR_END_ADRS_PCIE_X1	 0x4523FFFF
-
-/** <Start and End Addresses for PCIE_EXT_X1 */
-#define AX3000_CSR_BASE_ADRS_PCIE_EXT_X1 0x45240000
-#define AX3000_CSR_END_ADRS_PCIE_EXT_X1	 0x45240FFF
-
-/** <Start and End Addresses for PCIE_MBX_X1 */
-#define AX3000_CSR_BASE_ADRS_PCIE_MBX_X1 0x45280000
-#define AX3000_CSR_END_ADRS_PCIE_MBX_X1	 0x452FFFFF
-
-/** <Start and End Addresses for PCIE_PHY_X1 */
-#define AX3000_CSR_BASE_ADRS_PCIE_PHY_X1 0x45300000
-#define AX3000_CSR_END_ADRS_PCIE_PHY_X1	 0x45301FFF
-
-/** <Start and End Addresses for PCIE_X1_SMMU */
-#define AX3000_CSR_BASE_PCIE_X1_SMMU 0x45310000
-#define AX3000_CSR_END_PCIE_X1_SMMU	 0x4531FFFF
-
-/** <Start and End Addresses for EMMC */
-#define AX3000_CSR_BASE_ADRS_AHBS_EMMC 0x46000000
-#define AX3000_CSR_END_ADRS_AHBS_EMMC  0x4600FFFF
-
-/** <Start and End Addresses for ETH_PHY */
-#define AX3000_CSR_BASE_ADRS_ETH_PHY 0x47000000
-#define AX3000_CSR_END_ADRS_ETH_PHY	 0x4707FFFF
-
-/** <Start and End Addresses for USBPHY8 */
-#define AX3000_CSR_BASE_ADRS_USBPHY8 0x47080000
-#define AX3000_CSR_END_ADRS_USBPHY8	 0x470FFFFF
-
-/** <Start and End Addresses for MCE */
-#define AX3000_CSR_BASE_ADRS_MCE 0x47100000
-#define AX3000_CSR_END_ADRS_MCE	 0x471003FF
-
-/** <Start and End Addresses for SDIO */
-#define AX3000_CSR_BASE_ADRS_AHBS_SDIO 0x47200000
-#define AX3000_CSR_END_ADRS_AHBS_SDIO  0x4720FFFF
-
-/** <Start and End Addresses for ML_0 */
-#define AX3000_CSR_BASE_ADRS_ML_0 0x48000000
-#define AX3000_CSR_END_ADRS_ML_0  0x48001FFF
-
-/** <Start and End Addresses for ML_1 */
-#define AX3000_CSR_BASE_ADRS_ML_1 0x48002000
-#define AX3000_CSR_END_ADRS_ML_1  0x48003FFF
-
-/** <Start and End Addresses for ML_2 */
-#define AX3000_CSR_BASE_ADRS_ML_2 0x48004000
-#define AX3000_CSR_END_ADRS_ML_2  0x48005FFF
-
-/** <Start and End Addresses for ML_3 */
-#define AX3000_CSR_BASE_ADRS_ML_3 0x48006000
-#define AX3000_CSR_END_ADRS_ML_3  0x48007FFF
-
-/** Start and End Addresses for CPU  */
-#define AX3000_CSR_BASE_ADRS_CPU 0x48014000
-#define AX3000_CSR_END_ADRS_CPU	 0x48017FFF
-
-/** Start and End Addresses for ML_SRAM_0 */
-#define AX3000_MEM_BASE_ADRS_ML_SRAM_0 0x48100000
-#define AX3000_MEM_END_ADRS_ML_SRAM_0  0x4817FFFF
-
-/** Start and End Addresses for ML_SRAM_1 */
-#define AX3000_MEM_BASE_ADRS_ML_SRAM_1 0x48140000
-#define AX3000_MEM_END_ADRS_ML_SRAM_1  0x4817FFFF
-
-/** Start and End Addresses for ML_SRAM_2 */
-#define AX3000_MEM_BASE_ADRS_ML_SRAM_2 0x48180000
-#define AX3000_MEM_END_ADRS_ML_SRAM_2  0x481BFFFF
-
-/** Start and End Addresses for ML_SRAM_3 */
-#define AX3000_MEM_BASE_ADRS_ML_SRAM_3 0x481C0000
-#define AX3000_MEM_END_ADRS_ML_SRAM_3  0x481C7FFF
-
-/** Start and End Addresses for ML0_SMMU */
-#define AX3000_CSR_BASE_ML0_SMMU 0x48500000
-#define AX3000_CSR_END_ML0_SMMU	 0x4850FFFF
-
-/** Start and End Addresses for ML1_SMMU */
-#define AX3000_CSR_BASE_ML1_SMMU 0x48510000
-#define AX3000_CSR_END_ML1_SMMU	 0x4851FFFF
-
-/** Start and End Addresses for ML2_SMMU */
-#define AX3000_CSR_BASE_ML2_SMMU 0x48520000
-#define AX3000_CSR_END_ML2_SMMU	 0x4852FFFF
-
-/** Start and End Addresses for ML3_SMMU */
-#define AX3000_CSR_BASE_ML3_SMMU 0x48530000
-#define AX3000_CSR_END_ML3_SMMU	 0x4853FFFF
-
-/** Start and End Addresses for CPU_SH_DBG */
-#define AX3000_CSR_BASE_ADRS_CPU_SH_DBG 0x4A000000
-#define AX3000_CSR_END_ADRS_CPU_SH_DBG	0x4BFFFFFF
-
-/** Start and End Addresses for PCIE_X2 */
-#define AX3000_MEM_BASE_ADRS_PCIE_X2 0x500000000
-#define AX3000_MEM_END_ADRS_PCIE_X2	 0x5FFFFFFFF
-
-/** Start and End Addresses for PCIE_X1 */
-#define AX3000_MEM_BASE_ADRS_PCIE_X1 0x700000000
-#define AX3000_MEM_END_ADRS_PCIE_X1	 0x7FFFFFFFF
-
-/** Start and End Addresses for PCIE_X2  */
-#define AX3000_MEM_BASE_ADRS_PCIE_X2_1 0x600000000
-#define AX3000_MEM_END_ADRS_PCIE_X2_1  0x6FFFFFFFF
-
-#define AX3000_MEM_BASE_ADRS_DDR_LO 0x80000000
-#define AX3000_MEM_END_ADRS_DDR_LO	0xFFFFFFFF
-
-/** Start and End Addresses for DDR_HI */
-#define AX3000_MEM_BASE_ADRS_DDR_HI 0x100000000
-#define AX3000_MEM_END_ADRS_DDR_HI	0x17FFFFFFF
-
-/** Start and End Addresses for DDR_HI_2 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_2 0x180000000
-#define AX3000_MEM_END_ADRS_DDR_HI_2  0x1FFFFFFFF
-
-/** Start and End Addresses for DDR_HI_3 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_3 0x200000000
-#define AX3000_MEM_END_ADRS_DDR_HI_3  0x27FFFFFFF
-
-/** Start and End Addresses for DDR_HI_4 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_4 0x280000000
-#define AX3000_MEM_END_ADRS_DDR_HI_4  0x2FFFFFFFF
-
-/** Start and End Addresses for DDR_HI_5 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_5 0x300000000
-#define AX3000_MEM_END_ADRS_DDR_HI_5  0x37FFFFFFF
-
-/** Start and End Addresses for DDR_HI_6 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_6 0x380000000
-#define AX3000_MEM_END_ADRS_DDR_HI_6  0x3FFFFFFFF
-
-/** Start and End Addresses for DDR_HI_7 */
-#define AX3000_MEM_BASE_ADRS_DDR_HI_7 0x400000000
-#define AX3000_MEM_END_ADRS_DDR_HI_7  0x47FFFFFFF
+/** Start and End Addresses for SVC_I3C */
+#define AX3000_CSR_BASE_ADRS_SVC_I3C 0x20004000
+#define AX3000_CSR_END_ADRS_SVC_I3C 0x20004FFF
+
+/** Start and End Addresses for SVC_MCI_REG */
+#define AX3000_CSR_BASE_ADRS_SVC_MCI_REG 0x21000000
+#define AX3000_CSR_END_ADRS_SVC_MCI_REG 0x2100FFFF
+
+/** Start and End Addresses for SVC_MCI_TRACE_BUFFER */
+#define AX3000_CSR_BASE_ADRS_SVC_MCI_TRACE_BUFFER 0x21010000
+#define AX3000_CSR_END_ADRS_SVC_MCI_TRACE_BUFFER 0x2101FFFF
+
+/** Start and End Addresses for SVC_MCI_MCU_MBX0 */
+#define AX3000_CSR_BASE_ADRS_SVC_MCI_MCU_MBX0 0x21400000
+#define AX3000_CSR_END_ADRS_SVC_MCI_MCU_MBX0 0x2143FFFF
+
+/** Start and End Addresses for SVC_MCI_MCU_SRAM */
+#define AX3000_MEM_BASE_ADRS_SVC_MCI_MCU_SRAM 0x21C00000
+#define AX3000_MEM_END_ADRS_SVC_MCI_MCU_SRAM 0x21C3FFFF
+
+/** Start and End Addresses for R52_TCM0_EXT */
+#define AX3000_MEM_BASE_ADRS_R52_TCM0_EXT 0x31000000
+#define AX3000_MEM_END_ADRS_R52_TCM0_EXT 0x3101FFFF
+
+/** Start and End Addresses for SVC_DCCM */
+#define AX3000_MEM_BASE_ADRS_SVC_DCCM 0x50000000
+#define AX3000_MEM_END_ADRS_SVC_DCCM 0x50003FFF
+
+/** Start and End Addresses for SVC_PIC */
+#define AX3000_MEM_BASE_ADRS_SVC_PIC 0x60000000
+#define AX3000_MEM_END_ADRS_SVC_PIC 0x6FFFFFFF
+
+/** Start and End Addresses for SVC_ROM */
+#define AX3000_MEM_BASE_ADRS_SVC_ROM 0x70000000
+#define AX3000_MEM_END_ADRS_SVC_ROM 0x7003FFFF
+
+/** Start and End Addresses for SVC_FUSE_CTRL */
+#define AX3000_CSR_BASE_ADRS_SVC_FUSE_CTRL 0x71000000
+#define AX3000_CSR_END_ADRS_SVC_FUSE_CTRL 0x710001FF
+
+/** Start and End Addresses for SVC_LIFECYCLE_CTRL */
+#define AX3000_CSR_BASE_ADRS_SVC_LIFECYCLE_CTRL 0x71000200
+#define AX3000_CSR_END_ADRS_SVC_LIFECYCLE_CTRL 0x710003FF
+
+/** Start and End Addresses for SVC_SOC_MBX_CORE */
+#define AX3000_CSR_BASE_ADRS_SVC_SOC_MBX_CORE 0x71020000
+#define AX3000_CSR_END_ADRS_SVC_SOC_MBX_CORE 0x71020FFF
+
+/** Start and End Addresses for SVC_SHA512_ACC_CORE */
+#define AX3000_CSR_BASE_ADRS_SVC_SHA512_ACC_CORE 0x71021000
+#define AX3000_CSR_END_ADRS_SVC_SHA512_ACC_CORE 0x71021FFF
+
+/** Start and End Addresses for SVC_AXI_DMA_CORE */
+#define AX3000_CSR_BASE_ADRS_SVC_AXI_DMA_CORE 0x71022000
+#define AX3000_CSR_END_ADRS_SVC_AXI_DMA_CORE 0x71022FFF
+
+/** Start and End Addresses for SVC_SOC_IFC_CORE */
+#define AX3000_CSR_BASE_ADRS_SVC_SOC_IFC_CORE 0x71030000
+#define AX3000_CSR_END_ADRS_SVC_SOC_IFC_CORE 0x7103FFFF
+
+/** Start and End Addresses for CLKRST_CSR */
+#define AX3000_CSR_BASE_ADRS_CLKRST_CSR 0x80000000
+#define AX3000_CSR_END_ADRS_CLKRST_CSR 0x80000FFF
+
+/** Start and End Addresses for CLKRST_OTP */
+#define AX3000_CSR_BASE_ADRS_CLKRST_OTP 0x80001000
+#define AX3000_CSR_END_ADRS_CLKRST_OTP 0x80001FFF
+
+/** Start and End Addresses for ALGO_DATA */
+#define AX3000_CSR_BASE_ADRS_ALGO_DATA 0x80003000
+#define AX3000_CSR_END_ADRS_ALGO_DATA 0x800033FF
+
+/** Start and End Addresses for ALGO_CSR */
+#define AX3000_CSR_BASE_ADRS_ALGO_CSR 0x80004000
+#define AX3000_CSR_END_ADRS_ALGO_CSR 0x80004FFF
+
+/** Start and End Addresses for SVE_CSR */
+#define AX3000_CSR_BASE_ADRS_SVE_CSR 0x80005000
+#define AX3000_CSR_END_ADRS_SVE_CSR 0x80005FFF
+
+/** Start and End Addresses for SVE_OTP */
+#define AX3000_CSR_BASE_ADRS_SVE_OTP 0x80006000
+#define AX3000_CSR_END_ADRS_SVE_OTP 0x80006FFF
+
+/** Start and End Addresses for TSENSOR3 */
+#define AX3000_CSR_BASE_ADRS_TSENSOR3 0x80007000
+#define AX3000_CSR_END_ADRS_TSENSOR3 0x8000703F
+
+/** Start and End Addresses for SVC_TRNG */
+#define AX3000_CSR_BASE_ADRS_SVC_TRNG 0x80007100
+#define AX3000_CSR_END_ADRS_SVC_TRNG 0x800071FF
+
+/** Start and End Addresses for SVM_SYSCNT */
+#define AX3000_CSR_BASE_ADRS_SVM_SYSCNT 0x80008000
+#define AX3000_CSR_END_ADRS_SVM_SYSCNT 0x80009FFF
+
+/** Start and End Addresses for SVM_OTP */
+#define AX3000_CSR_BASE_ADRS_SVM_OTP 0x8000A000
+#define AX3000_CSR_END_ADRS_SVM_OTP 0x8000AFFF
+
+/** Start and End Addresses for SVM_CSR */
+#define AX3000_CSR_BASE_ADRS_SVM_CSR 0x8000B000
+#define AX3000_CSR_END_ADRS_SVM_CSR 0x8000B1FF
+
+/** Start and End Addresses for SVM_WDT_1ST_LAYER */
+#define AX3000_CSR_BASE_ADRS_SVM_WDT_1ST_LAYER 0x8000B200
+#define AX3000_CSR_END_ADRS_SVM_WDT_1ST_LAYER 0x8000B23F
+
+/** Start and End Addresses for SVM_WDT_2ND_LAYER */
+#define AX3000_CSR_BASE_ADRS_SVM_WDT_2ND_LAYER 0x8000B280
+#define AX3000_CSR_END_ADRS_SVM_WDT_2ND_LAYER 0x8000B2BF
+
+/** Start and End Addresses for SV_SRAM */
+#define AX3000_MEM_BASE_ADRS_SV_SRAM 0x80040000
+#define AX3000_MEM_END_ADRS_SV_SRAM 0x8005FFFF
+
+/** Start and End Addresses for OCM0 */
+#define AX3000_MEM_BASE_ADRS_OCM0 0x80200000
+#define AX3000_MEM_END_ADRS_OCM0 0x8027FFFF
+
+/** Start and End Addresses for OCM1 */
+#define AX3000_MEM_BASE_ADRS_OCM1 0x80280000
+#define AX3000_MEM_END_ADRS_OCM1 0x802FFFFF
+
+/** Start and End Addresses for OCM2 */
+#define AX3000_MEM_BASE_ADRS_OCM2 0x80300000
+#define AX3000_MEM_END_ADRS_OCM2 0x8037FFFF
+
+/** Start and End Addresses for OCM3 */
+#define AX3000_MEM_BASE_ADRS_OCM3 0x80380000
+#define AX3000_MEM_END_ADRS_OCM3 0x803FFFFF
+
+/** Start and End Addresses for HCP_MEM */
+#define AX3000_MEM_BASE_ADRS_HCP_MEM 0x80400000
+#define AX3000_MEM_END_ADRS_HCP_MEM 0x8045FFFF
+
+/** Start and End Addresses for A35_CSR */
+#define AX3000_CSR_BASE_ADRS_A35_CSR 0x80500000
+#define AX3000_CSR_END_ADRS_A35_CSR 0x80500167
+
+/** Start and End Addresses for A35_WDT_1ST_LAYER */
+#define AX3000_CSR_BASE_ADRS_A35_WDT_1ST_LAYER 0x80500200
+#define AX3000_CSR_END_ADRS_A35_WDT_1ST_LAYER 0x8050023F
+
+/** Start and End Addresses for A35_WDT_2ND_LAYER */
+#define AX3000_CSR_BASE_ADRS_A35_WDT_2ND_LAYER 0x80500240
+#define AX3000_CSR_END_ADRS_A35_WDT_2ND_LAYER 0x8050027F
+
+/** Start and End Addresses for A35_CSR_1 */
+#define AX3000_CSR_BASE_ADRS_A35_CSR_1 0x80500400
+#define AX3000_CSR_END_ADRS_A35_CSR_1 0x80500407
+
+/** Start and End Addresses for A35_SYSCNT */
+#define AX3000_CSR_BASE_ADRS_A35_SYSCNT 0x80502000
+#define AX3000_CSR_END_ADRS_A35_SYSCNT 0x80503FFF
+
+/** Start and End Addresses for GIC */
+#define AX3000_CSR_BASE_ADRS_GIC 0x80600000
+#define AX3000_CSR_END_ADRS_GIC 0x807FFFFF
+
+/** Start and End Addresses for MBOX0 */
+#define AX3000_CSR_BASE_ADRS_MBOX0 0x80800000
+#define AX3000_CSR_END_ADRS_MBOX0 0x80800003
+
+/** Start and End Addresses for MBOX1 */
+#define AX3000_CSR_BASE_ADRS_MBOX1 0x80800004
+#define AX3000_CSR_END_ADRS_MBOX1 0x80800007
+
+/** Start and End Addresses for MBOX2 */
+#define AX3000_CSR_BASE_ADRS_MBOX2 0x80800008
+#define AX3000_CSR_END_ADRS_MBOX2 0x8080000B
+
+/** Start and End Addresses for MBOX3 */
+#define AX3000_CSR_BASE_ADRS_MBOX3 0x8080000C
+#define AX3000_CSR_END_ADRS_MBOX3 0x8080000F
+
+/** Start and End Addresses for MBOX4 */
+#define AX3000_CSR_BASE_ADRS_MBOX4 0x80800010
+#define AX3000_CSR_END_ADRS_MBOX4 0x80800013
+
+/** Start and End Addresses for MBOX5 */
+#define AX3000_CSR_BASE_ADRS_MBOX5 0x80800014
+#define AX3000_CSR_END_ADRS_MBOX5 0x80800017
+
+/** Start and End Addresses for MBOX6 */
+#define AX3000_CSR_BASE_ADRS_MBOX6 0x80800018
+#define AX3000_CSR_END_ADRS_MBOX6 0x8080001B
+
+/** Start and End Addresses for MBOX7 */
+#define AX3000_CSR_BASE_ADRS_MBOX7 0x8080001C
+#define AX3000_CSR_END_ADRS_MBOX7 0x8080001F
+
+/** Start and End Addresses for MBOX8 */
+#define AX3000_CSR_BASE_ADRS_MBOX8 0x80800020
+#define AX3000_CSR_END_ADRS_MBOX8 0x80800023
+
+/** Start and End Addresses for MBOX9 */
+#define AX3000_CSR_BASE_ADRS_MBOX9 0x80800024
+#define AX3000_CSR_END_ADRS_MBOX9 0x80800027
+
+/** Start and End Addresses for MBOX10 */
+#define AX3000_CSR_BASE_ADRS_MBOX10 0x80800028
+#define AX3000_CSR_END_ADRS_MBOX10 0x8080002B
+
+/** Start and End Addresses for MBOX11 */
+#define AX3000_CSR_BASE_ADRS_MBOX11 0x8080002C
+#define AX3000_CSR_END_ADRS_MBOX11 0x8080002F
+
+/** Start and End Addresses for MBOX12 */
+#define AX3000_CSR_BASE_ADRS_MBOX12 0x80800030
+#define AX3000_CSR_END_ADRS_MBOX12 0x80800033
+
+/** Start and End Addresses for MBOX13 */
+#define AX3000_CSR_BASE_ADRS_MBOX13 0x80800034
+#define AX3000_CSR_END_ADRS_MBOX13 0x80800037
+
+/** Start and End Addresses for MBOX14 */
+#define AX3000_CSR_BASE_ADRS_MBOX14 0x80800038
+#define AX3000_CSR_END_ADRS_MBOX14 0x8080003B
+
+/** Start and End Addresses for MBOX15 */
+#define AX3000_CSR_BASE_ADRS_MBOX15 0x8080003C
+#define AX3000_CSR_END_ADRS_MBOX15 0x8080003F
+
+/** Start and End Addresses for MBOX_CSR */
+#define AX3000_CSR_BASE_ADRS_MBOX_CSR 0x80800040
+#define AX3000_CSR_END_ADRS_MBOX_CSR 0x80800FFF
+
+/** Start and End Addresses for DMA */
+#define AX3000_CSR_BASE_ADRS_DMA 0x80810000
+#define AX3000_CSR_END_ADRS_DMA 0x8081FFFF
+
+/** Start and End Addresses for PHY_0 */
+#define AX3000_CSR_BASE_ADRS_PHY_0 0x80820000
+#define AX3000_CSR_END_ADRS_PHY_0 0x808203FF
+
+/** Start and End Addresses for PHY_1 */
+#define AX3000_CSR_BASE_ADRS_PHY_1 0x80820400
+#define AX3000_CSR_END_ADRS_PHY_1 0x808207FF
+
+/** Start and End Addresses for CSR_0 */
+#define AX3000_CSR_BASE_ADRS_CSR_0 0x80820800
+#define AX3000_CSR_END_ADRS_CSR_0 0x80820BFF
+
+/** Start and End Addresses for CSR_1 */
+#define AX3000_CSR_BASE_ADRS_CSR_1 0x80820C00
+#define AX3000_CSR_END_ADRS_CSR_1 0x80820FFF
+
+/** Start and End Addresses for USB2_TSENSOR1 */
+#define AX3000_CSR_BASE_ADRS_USB2_TSENSOR1 0x80821000
+#define AX3000_CSR_END_ADRS_USB2_TSENSOR1 0x8082103F
+
+/** Start and End Addresses for USB2_CTRL_0 */
+#define AX3000_CSR_BASE_ADRS_USB2_CTRL_0 0x80830000
+#define AX3000_CSR_END_ADRS_USB2_CTRL_0 0x8083FFFF
+
+/** Start and End Addresses for USB2_CTRL_1 */
+#define AX3000_CSR_BASE_ADRS_USB2_CTRL_1 0x80840000
+#define AX3000_CSR_END_ADRS_USB2_CTRL_1 0x8084FFFF
+
+/** Start and End Addresses for CPU_DBG_SEFHOST */
+#define AX3000_CSR_BASE_ADRS_CPU_DBG_SEFHOST 0x82000000
+#define AX3000_CSR_END_ADRS_CPU_DBG_SEFHOST 0x83FFFFFF
+
+/** Start and End Addresses for MAC0 */
+#define AX3000_CSR_BASE_ADRS_MAC0 0x84000000
+#define AX3000_CSR_END_ADRS_MAC0 0x84003FFF
+
+/** Start and End Addresses for HCP_CSR */
+#define AX3000_CSR_BASE_ADRS_HCP_CSR 0x84030000
+#define AX3000_CSR_END_ADRS_HCP_CSR 0x8403FFFF
+
+/** Start and End Addresses for TSENSOR2 */
+#define AX3000_CSR_BASE_ADRS_TSENSOR2 0x85000000
+#define AX3000_CSR_END_ADRS_TSENSOR2 0x850000FF
+
+/** Start and End Addresses for HCP_PHY */
+#define AX3000_CSR_BASE_ADRS_HCP_PHY 0x85800000
+#define AX3000_CSR_END_ADRS_HCP_PHY 0x85FFFFFF
+
+/** Start and End Addresses for DV_DBG_CSR */
+#define AX3000_CSR_BASE_ADRS_DV_DBG_CSR 0xA0000000
+#define AX3000_CSR_END_ADRS_DV_DBG_CSR 0xA0000FFF
+
+/** Start and End Addresses for VNOC_CSR */
+#define AX3000_CSR_BASE_ADRS_VNOC_CSR 0xA0001000
+#define AX3000_CSR_END_ADRS_VNOC_CSR 0xA0001FFF
+
+/** Start and End Addresses for HNOC_CSR */
+#define AX3000_CSR_BASE_ADRS_HNOC_CSR 0xA0003000
+#define AX3000_CSR_END_ADRS_HNOC_CSR 0xA0003FFF
+
+/** Start and End Addresses for SVC_MNOC */
+#define AX3000_CSR_BASE_ADRS_SVC_MNOC 0xA0005000
+#define AX3000_CSR_END_ADRS_SVC_MNOC 0xA0005FFF
+
+/** Start and End Addresses for OCM_0_1_FIREWALL */
+#define AX3000_CSR_BASE_ADRS_OCM_0_1_FIREWALL 0xA0007000
+#define AX3000_CSR_END_ADRS_OCM_0_1_FIREWALL 0xA0007FFF
+
+/** Start and End Addresses for OCM_2_3_FIREWALL */
+#define AX3000_CSR_BASE_ADRS_OCM_2_3_FIREWALL 0xA0008000
+#define AX3000_CSR_END_ADRS_OCM_2_3_FIREWALL 0xA0008FFF
+
+/** Start and End Addresses for USB3_PHY */
+#define AX3000_CSR_BASE_ADRS_USB3_PHY 0xA0010000
+#define AX3000_CSR_END_ADRS_USB3_PHY 0xA0011FFF
+
+/** Start and End Addresses for USB3_USB2_PHY */
+#define AX3000_CSR_BASE_ADRS_USB3_USB2_PHY 0xA0012000
+#define AX3000_CSR_END_ADRS_USB3_USB2_PHY 0xA00123FF
+
+/** Start and End Addresses for USB3_CSR */
+#define AX3000_CSR_BASE_ADRS_USB3_CSR 0xA0012400
+#define AX3000_CSR_END_ADRS_USB3_CSR 0xA00127FF
+
+/** Start and End Addresses for USB3_CTRL */
+#define AX3000_CSR_BASE_ADRS_USB3_CTRL 0xA0020000
+#define AX3000_CSR_END_ADRS_USB3_CTRL 0xA002FFFF
+
+/** Start and End Addresses for OSPI_0_XIP */
+#define AX3000_MEM_BASE_ADRS_OSPI_0_XIP 0x800000000
+#define AX3000_MEM_END_ADRS_OSPI_0_XIP 0xFFFFFFFFF
+
+/** Start and End Addresses for OSPI_2_XIP */
+#define AX3000_MEM_BASE_ADRS_OSPI_2_XIP 0x1000000000
+#define AX3000_MEM_END_ADRS_OSPI_2_XIP 0x17FFFFFFFF
+
+/** Start and End Addresses for OSPI_DEC_0_XIP */
+#define AX3000_MEM_BASE_ADRS_OSPI_DEC_0_XIP 0x1800000000
+#define AX3000_MEM_END_ADRS_OSPI_DEC_0_XIP 0x1FFFFFFFFF
+
+/** Start and End Addresses for OSPI_DEC_1_XIP */
+#define AX3000_MEM_BASE_ADRS_OSPI_DEC_1_XIP 0x2000000000
+#define AX3000_MEM_END_ADRS_OSPI_DEC_1_XIP 0x27FFFFFFFF
 
 #ifdef __cplusplus
 }

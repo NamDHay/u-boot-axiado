@@ -9,7 +9,6 @@
 #include <asm/global_data.h>
 #include <asm/armv8/mmu.h>
 #include <asm/io.h>
-#include <asm/spin_table.h>
 #include <asm/system.h>
 #include <fdt_support.h>
 #include <asm/cache.h>
@@ -25,9 +24,10 @@ DECLARE_GLOBAL_DATA_PTR;
 #define MK_NORMAL_ATTRS	(PTE_BLOCK_MEMTYPE(MT_NORMAL) | PTE_BLOCK_INNER_SHARE)
 
 /*
- * Same layout as SCM3005, minus DDR (de-featured on mk): the A53 OCM, where
- * this U-Boot runs, is the only Normal memory. Everything else below 4 GiB
- * is peripherals.
+ * mK address map (doc/mK_Base_addr.md), no DDR: the OCM, where this U-Boot
+ * runs, is the only Normal memory. Everything else below 4 GiB is peripherals
+ * (CLKRST at 0x80000000, GIC 0x80600000, slow peripherals 0x81000000...). Above
+ * 4 GiB there are only the four OSPI XIP windows.
  */
 static struct mm_region axiado_mk_mem_map[] = {
 	{ /* Peripherals below the OCM */
@@ -45,35 +45,10 @@ static struct mm_region axiado_mk_mem_map[] = {
 	  .phys = MK_OCM_BASE + MK_OCM_SIZE,
 	  .size = 0x100000000UL - (MK_OCM_BASE + MK_OCM_SIZE),
 	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x5_0000_0000 to 0x5_7FFF_FFFF: peripherals */
-	  .virt = 0x500000000UL,
-	  .phys = 0x500000000UL,
-	  .size = SZ_2G,
-	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x5_8000_0000 to 0x5_FFFF_FFFF: PCIe ECAM + mem window */
-	  .virt = 0x580000000UL,
-	  .phys = 0x580000000UL,
-	  .size = SZ_2G,
-	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x6_0000_0000 to 0x6_7FFF_FFFF: peripherals */
-	  .virt = 0x600000000UL,
-	  .phys = 0x600000000UL,
-	  .size = SZ_2G,
-	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x6_8000_0000 to 0x6_FFFF_FFFF: PCIe ECAM + mem window */
-	  .virt = 0x680000000UL,
-	  .phys = 0x680000000UL,
-	  .size = SZ_2G,
-	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x7_0000_0000 to 0x7_7FFF_FFFF: peripherals */
-	  .virt = 0x700000000UL,
-	  .phys = 0x700000000UL,
-	  .size = SZ_2G,
-	  .attrs = MK_DEVICE_ATTRS },
-	{ /* 0x7_8000_0000 to 0x7_FFFF_FFFF: PCIe ECAM + mem window */
-	  .virt = 0x780000000UL,
-	  .phys = 0x780000000UL,
-	  .size = SZ_2G,
+	{ /* 0x8_0000_0000 to 0x27_FFFF_FFFF: OSPI_0/OSPI_2/OSPI_DEC_0/OSPI_DEC_1 XIP, 32 GiB each */
+	  .virt = 0x800000000UL,
+	  .phys = 0x800000000UL,
+	  .size = 0x2000000000UL,
 	  .attrs = MK_DEVICE_ATTRS },
 	{
 		0,
@@ -105,50 +80,6 @@ int misc_init_r(void)
  */
 int board_fit_config_name_match(const char *name)
 {
-	return 0;
-}
-
-/**
- * @brief Board-specific FDT fixup to restore correct cpu-release-addr
- *
- * arch_fixup_fdt() calls spin_table_update_dt() which overwrites
- * cpu-release-addr. Put back the address of spin_table_cpu_release_addr
- * that the secondary cores actually poll. mk runs without relocation
- * (reloc_off = 0), so that is its OCM link address.
- *
- * @param blob: FDT blob
- * @param bd: Board data pointer
- * @return 0 on success
- */
-int ft_board_setup(void *blob, struct bd_info *bd)
-{
-	int cpus_offset, offset;
-	const char *prop;
-	int ret;
-	u64 cpu_release_addr = (u64)&spin_table_cpu_release_addr - gd->reloc_off;
-
-	cpus_offset = fdt_path_offset(blob, "/cpus");
-	if (cpus_offset < 0)
-		return 0;
-
-	for (offset = fdt_first_subnode(blob, cpus_offset); offset >= 0;
-	     offset = fdt_next_subnode(blob, offset)) {
-		prop = fdt_getprop(blob, offset, "device_type", NULL);
-		if (!prop || strcmp(prop, "cpu"))
-			continue;
-
-		prop = fdt_getprop(blob, offset, "enable-method", NULL);
-		if (!prop || strcmp(prop, "spin-table"))
-			continue;
-
-		ret = fdt_setprop_u64(blob, offset, "cpu-release-addr",
-				      cpu_release_addr);
-		if (ret) {
-			printf("WARNING: Failed to restore cpu-release-addr\n");
-			return ret;
-		}
-	}
-
 	return 0;
 }
 
@@ -215,11 +146,8 @@ int board_init(void)
     return 0;
 }
 
-#define AX3000_CSR_BASE_ADRS_CLKRST 0x40000000
 void reset_cpu(void)
 {
-	writel(0xFFFFFF00, AX3000_CSR_BASE_ADRS_CLKRST + 0x4C);
-	writel(0xFFFFFF03, AX3000_CSR_BASE_ADRS_CLKRST + 0x4C);
 }
 
 void enable_caches(void)

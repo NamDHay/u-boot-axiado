@@ -60,22 +60,27 @@ int axiado_pcie_rom_init(struct axiado_pcie *pcie, enum axiado_pcie_pf func)
     u32 rom_size, rom_mask;
     u32 val;
 
+    val = readl(pcie->bridge + PCIE_WINROM_OFFSET);
+
     rom_size = pcie->func[func].rom.size;
     if (rom_size) {
         /*
          * The register field is bits [31:11]; the _SET macro shifts the value
          * up to bit 11, so hand it the mask already shifted down.
          */
-        rom_mask = (~(rom_size - 1) & 0xFFFFF800) >> 11;
-        printf("PCIe_x%d 1:0:%d Expansion ROM: 0x%010x\n", 
-                pcie->lanes, func, rom_size);
+        /* rom_mask = (~(rom_size - 1) & 0xFFFFF800) >> 11; */
+        rom_mask = (~(rom_size - 1) & 0xFFFFF800);
+        /* printf("PCIe_x%d 1:0:%d Expansion ROM: 0x%010x\n", */ 
+        /*         pcie->lanes, func, rom_size); */
     } else {
         rom_mask = 0;
     }
 
-    val = readl(pcie->bridge + REG_PCIE_WINROM_ADRS_OFFSET);
+    val = readl(pcie->bridge + PCIE_WINROM_OFFSET);
     val = PCIE_WINROM_EXP_ROM_SIZE_MASK_SET(val, rom_mask);
-    writel(val, pcie->bridge + REG_PCIE_WINROM_ADRS_OFFSET);
+    writel(val, pcie->bridge + PCIE_WINROM_OFFSET);
+
+    val = readl(pcie->bridge + PCIE_WINROM_OFFSET);
 
     return 0;
 }
@@ -88,6 +93,7 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
     u8 cur_vf = 0, num_vfs = 0;
     u32 bar_flag;
     size_t bar_size;
+    u32 val;
 
     if (!axiado_pcie_validate_bar(bar_num)) {
         printf("Invalid bar number %d\n", bar_num);
@@ -105,8 +111,8 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
     if (bar_size) {
         bar_lo = (~(bar_size - 1) & 0xFFFFFFF0) | bar_flag;
         bar_hi = 0xFFFFFFFF;
-        printf("PCIe_x%d 1:0:%d BAR%d%d: 0x%010lx [0x%010x]\n", 
-                pcie->lanes, pf, bar_num, (bar_num + 1), bar_size, bar_flag);
+        /* printf("PCIe_x%d 1:0:%d BAR%d%d: 0x%010lx [0x%010x]\n", */ 
+        /*         pcie->lanes, pf, bar_num, (bar_num + 1), bar_size, bar_flag); */
     } else {
         bar_lo = 0x0;
         bar_hi = 0x0;
@@ -136,24 +142,24 @@ int axiado_pcie_bar_init(struct axiado_pcie *pcie,
         return -AX_PCIE_ERR_INVALID_PARAM;
     }
 
-    bar_lo = readl(pcie->bridge + REG_PCIE_PEX_DEV2_ADRS_OFFSET);
-    bar_lo = PCIE_PEX_DEV2_ARI_FORWARD_SUP_SET(bar_lo, 0x1);
-    writel(bar_lo, pcie->bridge + REG_PCIE_PEX_DEV2_ADRS_OFFSET);
+    val = readl(pcie->bridge + REG_PCIE_PEX_DEV2_ADRS_OFFSET);
+    val = PCIE_PEX_DEV2_ARI_FORWARD_SUP_SET(val, 0x1);
+    writel(val, pcie->bridge + REG_PCIE_PEX_DEV2_ADRS_OFFSET);
 
-    bar_lo = readl(pcie->bridge + REG_PCIE_SRIOV_31_0_ADRS_OFFSET);
-    bar_lo = PCIE_SRIOV_VF_DEV_ID_SET(bar_lo, pf);
-    writel(bar_lo, pcie->bridge + REG_PCIE_SRIOV_31_0_ADRS_OFFSET);
+    val = readl(pcie->bridge + REG_PCIE_SRIOV_31_0_ADRS_OFFSET);
+    val = PCIE_SRIOV_VF_DEV_ID_SET(val, pf);
+    writel(val, pcie->bridge + REG_PCIE_SRIOV_31_0_ADRS_OFFSET);
 
-    bar_lo = readl(pcie->bridge + REG_PCIE_SRIOV_63_32_ADRS_OFFSET);
-    bar_lo = PCIE_SRIOV_VF_APP_SPECIFIC_CAP_IMP_SET(bar_lo, PCIE_SRIOV_VF_APP_SPECIFIC_CAP_OFF);
-    bar_lo = PCIE_SRIOV_VF_FUNC_DEPEND_LINK_SET(bar_lo, pf);
-    writel(bar_lo, pcie->bridge + REG_PCIE_SRIOV_63_32_ADRS_OFFSET);
+    val = readl(pcie->bridge + REG_PCIE_SRIOV_63_32_ADRS_OFFSET);
+    val = PCIE_SRIOV_VF_APP_SPECIFIC_CAP_IMP_SET(val, PCIE_SRIOV_VF_APP_SPECIFIC_CAP_OFF);
+    val = PCIE_SRIOV_VF_FUNC_DEPEND_LINK_SET(val, pf);
+    writel(val, pcie->bridge + REG_PCIE_SRIOV_63_32_ADRS_OFFSET);
 
-    if (pcie->func[pf].vf[bar_num].size) {
+    if (pcie->func[pf].vf[bar_num / 2].size) {
         bar_lo = (~(bar_size - 1) & 0xFFFFFFF0) | bar_flag;
         bar_hi = 0xFFFFFFFF;
-        printf("PCIe_x%d 1:0:%d VF BAR%d%d: 0x%010lx [0x%010x]\n", 
-                pcie->lanes, pf, bar_num, (bar_num + 1), bar_size, bar_flag);
+        /* printf("PCIe_x%d 1:0:%d VF BAR%d%d: 0x%010lx [0x%010x]\n", */ 
+        /*         pcie->lanes, pf, bar_num, (bar_num + 1), bar_size, bar_flag); */
     } else {
         bar_lo = 0x0;
         bar_hi = 0x0;
@@ -573,8 +579,9 @@ int axiado_pcie_trigger_msi(u8 port,
 
     if (pcie->pcie_x1)
         msi_trg = BIT(vector_no + 5);
-    else
+    else {
         msi_trg = BIT(vector_no);
+    }
     writel(msi_trg, pcie->ext + ext_pf_ctrl_status_adrs_off + pf_num * sizeof(uint32_t));
 
     temp = readl(pcie->bridge + ISTATUS_HOST);

@@ -21,7 +21,15 @@
 #define I3C_FREQ 2000000
 #define I2C_FREQ 100000
 
-#ifdef CONFIG_AXIADO_AX3005
+#if defined(CONFIG_TARGET_MK)
+#define CONFIG_MAX_I2C 4
+static const ulong i3c_base[CONFIG_MAX_I2C] = {
+    AX3000_CSR_BASE_ADRS_I3C0,
+    AX3000_CSR_BASE_ADRS_I3C1,
+    AX3000_CSR_BASE_ADRS_I3C2,
+    AX3000_CSR_BASE_ADRS_I3C3,
+};
+#elif defined(CONFIG_AXIADO_AX3005)
 #define CONFIG_MAX_I2C 33
 static const ulong i3c_base[CONFIG_MAX_I2C] = {
     AX3000_CSR_BASE_ADRS_I2C_0,

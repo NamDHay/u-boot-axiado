@@ -7,16 +7,9 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 
-/*
- * spin_table_cpu_release_addr in the OCM image (see u-boot.map). It stays
- * at this offset because u-boot.lds places spin_table_v8.o at a fixed
- * place, and mk does not relocate.
- */
-/memreserve/ 0x40202fa0 0x00000008;
-
 / {
 	aliases {
-		serial3 = &uart3;
+		serial3 = &uartdbg;
 	};
 
 	cpus {
@@ -27,29 +20,12 @@
 			compatible = "arm,cortex-a53";
 			device_type = "cpu";
 			reg = <0x0 0x0>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x40202fa0>;
-		};
-		cpu1: cpu@1 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x1>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x40202fa0>;
-		};		
-		cpu2: cpu@2 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x2>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x40202fa0>;
-		};
-		cpu3: cpu@3 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x3>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x40202fa0>;
+            d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <256>;
 		};
 	};
 
@@ -91,7 +67,7 @@
 		interrupt-parent = <&gic500>;
 		ranges;
 
-		gic500: interrupt-controller@40400000 {
+		gic500: interrupt-controller@80600000 {
 			compatible = "arm,gic-v3";
 			#address-cells = <2>;
 			#size-cells = <2>;
@@ -99,16 +75,16 @@
 			#interrupt-cells = <3>;
 			interrupt-controller;
 			#redistributor-regions = <1>;
-			reg = <0x00 0x40400000 0x00 0x10000>, /* GICD */
-			      <0x00 0x40500000 0x00 0xc0000>; /* GICR */
+			reg = <0x00 0x80600000 0x00 0x10000>, /* GICD */
+			      <0x00 0x80640000 0x00 0x20000>; /* GICR */
 			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
-		uart3: serial3@33020800 {
+		uartdbg: serial@81080200 {
 			compatible = "cdns,uart-r1p12", "xlnx,xuartps";
 			interrupt-parent = <&gic500>;
 			interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_HIGH>;
-			reg = <0x00 0x33020800 0x00 0x100>;
+			reg = <0x00 0x81080200 0x00 0x80>;
 			clock-names = "uart_clk", "pclk";
 			clocks = <&refclk &refclk>;
 			uart-clk = <10000000>;

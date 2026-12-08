@@ -30,6 +30,16 @@
 #define GPIO_BIT(pin) \
 	BIT(((pin) % CONFIG_MAX_PIN_PER_BANK)) /**< pin number in a bank range 0 - 31 */
 
+#if defined(CONFIG_TARGET_MK)
+#define CONFIG_MAX_GPIO_BANK 4
+#define CONFIG_MAX_GPIO_PIN 128
+
+/* GPIO_0, GPIO_1: SP1. GPIO_2: SP2. GPIO_3: SP0 */
+static const ulong gpio_chip[CONFIG_MAX_GPIO_BANK] = {
+	AX3000_CSR_BASE_ADRS_GPIO_0, AX3000_CSR_BASE_ADRS_GPIO_1,
+	AX3000_CSR_BASE_ADRS_GPIO_2, AX3000_CSR_BASE_ADRS_GPIO_3,
+};
+#else
 #define CONFIG_MAX_GPIO_BANK 8
 #define CONFIG_MAX_GPIO_PIN 256
 
@@ -39,6 +49,7 @@ static const ulong gpio_chip[CONFIG_MAX_GPIO_BANK] = {
 	AX3000_CSR_BASE_ADRS_GPIO_4, AX3000_CSR_BASE_ADRS_GPIO_5,
 	AX3000_CSR_BASE_ADRS_GPIO_6, AX3000_CSR_BASE_ADRS_GPIO_7
 };
+#endif
 
 /* Reject pins past the last bank before indexing gpio_chip[] */
 #define CDNS_GPIO_CHECK_PIN(pin) \

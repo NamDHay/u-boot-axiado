@@ -36,7 +36,10 @@ obj-$(CONFIG_CDNS_I3C) 		+= i3c/cdns_i3c.o
 
 obj-$(CONFIG_AXIADO_JTAG) 	+= jtag/axiado_jtag.o
 
+# the jtag HAL is not ported to mK (HOST_JTAG0/1 replace the DSUB JTAG-AP)
+ifneq ($(CONFIG_TARGET_MK),y)
 obj-y 						+= jtag/axiado_jtag.o
+endif
 obj-y						+= ltpi/ax_ltpi.o
 obj-$(CONFIG_AXIADO_LTPI) 	+= ltpi/axiado_ltpi.o
 
@@ -47,6 +50,8 @@ obj-y						+= mmu/ax_mmu.o
 obj-$(CONFIG_AXIADO_MMU) 	+= mmu/axiado_mmu.o
 
 obj-$(CONFIG_CMD_AX_PCIE) 	+= pcie/ax_pcie.o
+# ax_xhci_pci.o calls the pcie ops, so keep the weak stub when only xHCI is built
+obj-$(CONFIG_AXIADO_XHCI) 	+= pcie/ax_pcie.o
 obj-$(CONFIG_RAMBUS_PCIE) 	+= pcie/axiado_pcie.o pcie/axiado_pcie_ep.o
 
 obj-$(CONFIG_CMD_AX_NVME) 	+= nvme/ax_nvme.o

@@ -152,6 +152,14 @@ enum pci_ep_irq_type {
 #define PCI_MSIX_BIR_MASK              0x7
 #define PCI_MSIX_OFFSET_MASK           0xfffffff8
 
+/* MSI-X vector table entry, in BAR memory space (16 bytes each) */
+#define PCI_MSIX_ENTRY_SIZE            16
+#define PCI_MSIX_ENTRY_LOWER_ADDR      0x0
+#define PCI_MSIX_ENTRY_UPPER_ADDR      0x4
+#define PCI_MSIX_ENTRY_DATA            0x8
+#define PCI_MSIX_ENTRY_VECTOR_CTRL     0xc
+#define PCI_MSIX_ENTRY_CTRL_MASKBIT    BIT(0)
+
 /*
  * PCI Express Capability
  *
@@ -374,8 +382,15 @@ enum pci_ep_irq_type {
 #define PCI_EXT_CAP_ID_RBER            0x0007
 #define PCI_EXT_CAP_ID_VC2             0x0009
 #define PCI_EXT_CAP_ID_DVSEC           0x0023
+#define PCI_EXT_CAP_ID_VF_REBAR        0x0024
 #define PCI_EXT_CAP_ID_DLF             0x0025
+#define PCI_EXT_CAP_ID_PL_16GT         0x0026
+#define PCI_EXT_CAP_ID_NPEM            0x0029
+#define PCI_EXT_CAP_ID_PL_32GT         0x002A
+#define PCI_EXT_CAP_ID_DOE             0x002E
+#define PCI_EXT_CAP_ID_DEV3            0x002F
 #define PCI_EXT_CAP_ID_IDE             0x0030
+#define PCI_EXT_CAP_ID_PL_64GT         0x0031
 
 /*
  * Data Link Feature Extended Capability (ID 0x25)
@@ -465,6 +480,10 @@ struct ax_pcie_bar;
 int ax_pcie_get_ep_bar(int port, u8 bus, u8 dev, u8 func, int index,
 		       struct ax_pcie_bar *bar);
 
+int ax_pcie_init_vf_bars(int port, u8 bus, u8 dev, u8 func);
+int ax_pcie_get_vf_bar(int port, u8 bus, u8 dev, u8 func, int index,
+		       struct ax_pcie_bar *bar);
+
 struct ax_pcie_exp_rom {
 	u32 addr;	/* bus address, 0 if not assigned */
 	u32 size;	/* 0 if the function has no expansion ROM */
@@ -512,6 +531,13 @@ int ax_pcie_ep_disable_msi(int port,
 
 int ax_pcie_ep_msi_status(int port,
 				 u8 bus, u8 dev, u8 func);
+
+int ax_pcie_ep_enable_msix(int port,
+			    u8 bus, u8 dev, u8 func);
+
+/* Programs MSI-X table entry 0 (one vector; msi->nr_vectors is ignored) */
+int ax_pcie_ep_program_msix(int port, u8 bus, u8 dev, u8 func,
+			     struct ax_pcie_msi *msi);
 
 /*
  * Retrain the link above a function. Sets Retrain Link in the Link Control

@@ -8,9 +8,9 @@
 #include "mk.dtsi"
 
 / {
-	/* AX3005, U-Boot runs from the 1 MiB A53 OCM at 0x40200000 */
-	model = "Axiado AX3005 mk (OCM)";
-	compatible = "axiado,ax3005-scm3005", "axiado,ax3005";
+	/* AX3005, U-Boot runs from the 1 MiB A35 OCM at 0x80200000 */
+	model = "Axiado AX1105 mk (OCM)";
+	compatible = "axiado,ax1100-scm1105", "axiado,ax1100";
     interrupt-parent = <&gic500>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -19,12 +19,12 @@
 		stdout-path = "serial3:115200";
 	};
 
-	memory@40200000 {
+	memory@80200000 {
 		device_type = "memory";
-		reg = <0x00 0x40200000 0x00 0x100000>;
+		reg = <0x00 0x80200000 0x00 0x200000>;
 	};
 };
 
-&uart3 {
+&uartdbg {
 	status = "okay";
 };

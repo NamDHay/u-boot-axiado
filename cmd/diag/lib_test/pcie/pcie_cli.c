@@ -569,6 +569,42 @@ static int ax_pcie_cmd_msi(struct cmd_tbl *cmdtp, int flag,
 }
 
 /*
+ * ax_pcie msix enable <port> <bus>.<dev>.<func>
+ */
+static int ax_pcie_cmd_msix(struct cmd_tbl *cmdtp, int flag,
+        int argc, char *const argv[])
+{
+    int port;
+    u8 bus, dev, func;
+    int ret;
+
+    if (argc != 4)
+        return CMD_RET_USAGE;
+
+    port = simple_strtoul(argv[2], NULL, 0);
+    ret = ax_pcie_parse_bdf(argv[3], &bus, &dev, &func);
+    if (ret) {
+        printf("Invalid BDF: %s\n", argv[3]);
+        return CMD_RET_USAGE;
+    }
+
+    if (!strncmp(argv[1], "e", 1)) {
+        printf("PCIe MSI-X enable: %02x:%02x.%x\n",
+                bus, dev, func);
+
+        ret = ax_pcie_ep_enable_msix(port, bus, dev, func);
+        if (ret) {
+            printf("Failed to enable MSI-X: %s (%d)\n", ax_pcie_err_str(ret), ret);
+            return ax_cmd_ret(ret);
+        }
+
+        return CMD_RET_SUCCESS;
+    }
+
+    return CMD_RET_USAGE;
+}
+
+/*
  * ax_pcie link_check <port> <bus>.<dev>.<func> <gen> <width>
  *
  * Fails unless the negotiated link speed/width of the function is at least
@@ -975,6 +1011,7 @@ struct ax_pcie_bt_bar {
     bool is_64bit;
     bool prefetch;
     bool rom;	/* Expansion ROM (RAM-backed on the EP, tested like a BAR) */
+    bool vf;	/* SR-IOV VF BAR: one window covering all VFs of the PF */
     u64 addr;	/* PCI bus address programmed in the BAR */
     u64 size;	/* BAR size */
     u64 len;	/* bytes under test */
@@ -1035,8 +1072,8 @@ static void ax_pcie_bt_report(struct ax_pcie_bt_bar *b, const char *test,
                     b->bus, b->dev, b->func, test,
                     b->addr + off, exp, got, exp ^ got);
         else
-            printf("    [%02x:%02x.%x BAR%d] %s: bus 0x%llx exp 0x%08x got 0x%08x (xor 0x%08x)\n",
-                    b->bus, b->dev, b->func, b->index, test,
+            printf("    [%02x:%02x.%x %sBAR%d] %s: bus 0x%llx exp 0x%08x got 0x%08x (xor 0x%08x)\n",
+                    b->bus, b->dev, b->func, b->vf ? "VF" : "", b->index, test,
                     b->addr + off, exp, got, exp ^ got);
     }
 }
@@ -1227,33 +1264,26 @@ static int ax_pcie_bt_collect_rom(u8 port, u8 bus, u8 dev, u8 func,
 }
 
 /*
- * Collect the memory BARs of one function.  Returns the number of entries
- * added, or a negative errno.
+ * Collect the memory BARs of one function, or with @vf the SR-IOV VF BARs
+ * of a PF.  Returns the number of entries added, or a negative errno.
  */
-static int ax_pcie_bt_collect(u8 port, u8 bus, u8 dev, u8 func,
-        u64 max_len, struct ax_pcie_bt_bar *tbl, int used)
+static int ax_pcie_bt_collect_bars(u8 port, u8 bus, u8 dev, u8 func,
+        u64 max_len, struct ax_pcie_bt_bar *tbl, int used, bool vf)
 {
     struct ax_pcie_bar bar;
     struct ax_pcie_bt_bar *b;
-    u16 command;
+    const char *pfx = vf ? "VF " : "";
     int added = 0;
     int i, j, ret;
 
-    ret = ax_pcie_cfg_read16(port, bus, dev, func, PCI_CFG_COMMAND, &command);
-    if (ret)
-        return ret;
-
-    if (!(command & PCI_COMMAND_MEMORY))
-        printf("  %02x:%02x.%x: Memory Space disabled, run 'ax_pcie init' first\n",
-                bus, dev, func);
-
     for (i = 0; i < AX_PCIE_BT_NBARS; i += ret) {
-        ret = ax_pcie_get_ep_bar(port, bus, dev, func, i, &bar);
+        ret = vf ? ax_pcie_get_vf_bar(port, bus, dev, func, i, &bar) :
+                ax_pcie_get_ep_bar(port, bus, dev, func, i, &bar);
         if (ret < 0) {
             if (ret == -AX_PCIE_ERR_INVALID_PARAM && i > 0)	/* bridge: only 2 BARs */
                 break;
-            printf("  %02x:%02x.%x BAR%d: read failed: %s (%d)\n",
-                    bus, dev, func, i, ax_pcie_err_str(ret), ret);
+            printf("  %02x:%02x.%x %sBAR%d: read failed: %s (%d)\n",
+                    bus, dev, func, pfx, i, ax_pcie_err_str(ret), ret);
             return ret;
         }
 
@@ -1261,8 +1291,8 @@ static int ax_pcie_bt_collect(u8 port, u8 bus, u8 dev, u8 func,
             continue;
 
         if (!bar.addr) {
-            printf("  %02x:%02x.%x BAR%d: size 0x%llx not assigned, skipped\n",
-                    bus, dev, func, i, bar.size);
+            printf("  %02x:%02x.%x %sBAR%d: size 0x%llx not assigned, skipped\n",
+                    bus, dev, func, pfx, i, bar.size);
             continue;
         }
 
@@ -1271,8 +1301,8 @@ static int ax_pcie_bt_collect(u8 port, u8 bus, u8 dev, u8 func,
             if (tbl[j].addr == bar.addr && tbl[j].size == bar.size)
                 break;
         if (j < used + added) {
-            printf("  %02x:%02x.%x BAR%d: same window as %02x:%02x.%x BAR%d, skipped\n",
-                    bus, dev, func, i, tbl[j].bus, tbl[j].dev,
+            printf("  %02x:%02x.%x %sBAR%d: same window as %02x:%02x.%x BAR%d, skipped\n",
+                    bus, dev, func, pfx, i, tbl[j].bus, tbl[j].dev,
                     tbl[j].func, tbl[j].index);
             continue;
         }
@@ -1288,31 +1318,75 @@ static int ax_pcie_bt_collect(u8 port, u8 bus, u8 dev, u8 func,
         b->dev = dev;
         b->func = func;
         b->index = i;
+        b->vf = vf;
         b->is_64bit = bar.is_64bit;
         b->prefetch = bar.prefetch;
         b->addr = bar.addr;
         b->size = bar.size;
         b->len = (max_len && max_len < bar.size) ? max_len : bar.size;
         b->len &= ~(u64)3;
-        b->tag = ((bus << 16) | (dev << 11) | (func << 8) | i) * 0x9e3779b9;
+        b->tag = ((bus << 16) | (dev << 11) | (func << 8) | (vf ? i + 8 : i)) *
+                0x9e3779b9;
 
         if (b->len < sizeof(u32)) {
-            printf("  %02x:%02x.%x BAR%d: too small, skipped\n",
-                    bus, dev, func, i);
+            printf("  %02x:%02x.%x %sBAR%d: too small, skipped\n",
+                    bus, dev, func, pfx, i);
             continue;
         }
 
         if (ax_pcie_bt_bus_to_off(port, b->addr, b->len, &b->off)) {
-            printf("  %02x:%02x.%x BAR%d: bus 0x%llx+0x%llx outside outbound window, skipped\n",
-                    bus, dev, func, i, b->addr, b->len);
+            printf("  %02x:%02x.%x %sBAR%d: bus 0x%llx+0x%llx outside outbound window, skipped\n",
+                    bus, dev, func, pfx, i, b->addr, b->len);
             continue;
         }
 
-        printf("  %02x:%02x.%x BAR%d: bus 0x%010llx size 0x%llx %s%s, testing 0x%llx bytes\n",
-                bus, dev, func, i, b->addr, b->size,
+        printf("  %02x:%02x.%x %sBAR%d: bus 0x%010llx size 0x%llx %s%s, testing 0x%llx bytes\n",
+                bus, dev, func, pfx, i, b->addr, b->size,
                 b->is_64bit ? "64-bit" : "32-bit",
                 b->prefetch ? " pref" : "", b->len);
         added++;
+    }
+
+    return added;
+}
+
+/*
+ * Collect every testable window of one function: memory BARs, SR-IOV VF
+ * BARs (assigned and enabled here) and the Expansion ROM.  Returns the
+ * number of entries added, or a negative errno.
+ */
+static int ax_pcie_bt_collect(u8 port, u8 bus, u8 dev, u8 func,
+        u64 max_len, struct ax_pcie_bt_bar *tbl, int used)
+{
+    u16 command;
+    int added, ret;
+
+    ret = ax_pcie_cfg_read16(port, bus, dev, func, PCI_CFG_COMMAND, &command);
+    if (ret)
+        return ret;
+
+    if (!(command & PCI_COMMAND_MEMORY))
+        printf("  %02x:%02x.%x: Memory Space disabled, run 'ax_pcie init' first\n",
+                bus, dev, func);
+
+    added = ax_pcie_bt_collect_bars(port, bus, dev, func, max_len, tbl,
+            used, false);
+    if (added < 0)
+        return added;
+
+    ret = ax_pcie_init_vf_bars(port, bus, dev, func);
+    if (ret < 0) {
+        printf("  %02x:%02x.%x SR-IOV: VF BAR setup failed: %s (%d)\n",
+                bus, dev, func, ax_pcie_err_str(ret), ret);
+        return ret;
+    }
+    if (ret) {
+        printf("  %02x:%02x.%x SR-IOV: %d VF(s)\n", bus, dev, func, ret);
+        ret = ax_pcie_bt_collect_bars(port, bus, dev, func, max_len, tbl,
+                used + added, true);
+        if (ret < 0)
+            return ret;
+        added += ret;
     }
 
     ret = ax_pcie_bt_collect_rom(port, bus, dev, func, max_len, tbl,
@@ -1438,16 +1512,16 @@ out:
     if (ret)
         printf("\nPCIe access failed: %s (%d)\n", ax_pcie_err_str(ret), ret);
 
-    printf("\n  BDF      BAR  Bus address         Size        Result\n");
+    printf("\n  BDF      BAR   Bus address         Size        Result\n");
     for (i = 0; i < n; i++) {
-        char name[4];
+        char name[6];
 
         if (tbl[i].rom)
             snprintf(name, sizeof(name), "ROM");
         else
-            snprintf(name, sizeof(name), "%d", tbl[i].index);
+            snprintf(name, sizeof(name), tbl[i].vf ? "VF%d" : "%d", tbl[i].index);
 
-        printf("  %02x:%02x.%x  %-3s  0x%016llx  0x%08llx  ",
+        printf("  %02x:%02x.%x  %-4s  0x%016llx  0x%08llx  ",
                 tbl[i].bus, tbl[i].dev, tbl[i].func, name,
                 tbl[i].addr, tbl[i].size);
         if (tbl[i].errors)
@@ -1535,11 +1609,15 @@ U_BOOT_LONGHELP(ax_pcie,
 " - Write PCIe memory\n"
 "\n"
 "bar_test <port> [<bus>.<dev>.<func>|all] [len]\n"
-" - R/W test all memory BARs of all EP functions (default bus 1, all\n"
-"   dev/func). len: bytes per BAR (default whole BAR). Destructive.\n"
+" - R/W test all memory BARs, SR-IOV VF BARs (assigned and enabled\n"
+"   here) and ROM of all EP functions (default bus 1, all dev/func).\n"
+"   len: bytes per BAR (default whole BAR). Destructive.\n"
 "\n"
 "msi <enable|disable|status> <port> <bus>.<dev>.<func>\n"
 " - Config EP MSI\n"
+"\n"
+"msix enable <port> <bus>.<dev>.<func>\n"
+" - Enable EP MSI-X\n"
 "\n"
 "debug [-v|-vv] <port> <bus>.<dev>.<func>\n"
 " - Print PCIe config (-v header, -vv header + capabilities)"
@@ -1560,6 +1638,7 @@ U_BOOT_CMD_WITH_SUBCMDS(ax_pcie, "Axiado bare-metal PCIe diagnostics test", ax_p
         U_BOOT_SUBCMD_MKENT(id_check, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_id_check),
         U_BOOT_SUBCMD_MKENT(bar_test, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_bar_test),
         U_BOOT_SUBCMD_MKENT(msi, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_msi),
+        U_BOOT_SUBCMD_MKENT(msix, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_msix),
         U_BOOT_SUBCMD_MKENT(debug, CONFIG_SYS_MAXARGS, 1, ax_pcie_cmd_debug));
 
 /*

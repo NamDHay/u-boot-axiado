@@ -29,6 +29,7 @@ int  ax_usb_init_mmio(ulong base, u64 dma_off);
 
 /*
  * Local xHCI port N: MMIO base = AX3000_CSR_BASE_ADRS_USB2P0_0 + port * SZ_1M.
+ * mK: AX3000_CSR_BASE_ADRS_USB2_CTRL_0 + port * SZ_64K, port 0..1.
  */
 int  ax_usb_init_port(u8 port);
 void ax_usb_stop(void);
