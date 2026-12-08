@@ -14,8 +14,6 @@
 extern struct ax_eth_ops hcp_eth_ops;
 
 struct ax_phy_info {
-    u8 phyaddr;
-    u8 phy_type;    
     eth_test_options opt;
 };
 

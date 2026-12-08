@@ -37,6 +37,5 @@ struct ax_speed_desc {
 
 const struct ax_speed_desc *ax_speed_get(u8 speed, u8 mac_idx);
 const struct ax_phy_desc *ax_phy_probe(u8 mac_idx, u8 speed, u8 *addr);
-const struct ax_phy_desc *ax_phy_lookup(u16 id1, u16 id2, u8 *speed);
 
 #endif

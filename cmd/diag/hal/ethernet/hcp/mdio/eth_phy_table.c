@@ -51,25 +51,6 @@ static const struct ax_phy_desc *ax_phy_match(const struct ax_speed_desc *sp,
 	return NULL;
 }
 
-const struct ax_phy_desc *ax_phy_lookup(u16 id1, u16 id2, u8 *speed)
-{
-	const struct ax_phy_desc *phy;
-	int s, i;
-
-	for (s = 0; s < ARRAY_SIZE(ax_speeds); s++) {
-		for (i = 0; i < ax_speeds[s].phy_cnt; i++) {
-			phy = &ax_speeds[s].phys[i];
-			if (phy->id1 == id1 &&
-			    (id2 & phy->id2_mask) == (phy->id2 & phy->id2_mask)) {
-				if (speed)
-					*speed = s;
-				return phy;
-			}
-		}
-	}
-	return NULL;
-}
-
 static bool ax_phy_list_has(const struct ax_speed_desc *sp, u8 clause)
 {
 	int i;

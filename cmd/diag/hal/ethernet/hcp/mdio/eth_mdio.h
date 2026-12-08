@@ -26,15 +26,11 @@ void mdio_set_phy_powerup(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_set_phy_powerdown(u8 mac_idx, u8 phy_addr, u8 reg);
 
 /* --- Common PHY discovery and config --- */
-u8 mdio_find_phy_id(u8 mac_idx, u16 *id1, u16 *id2);
-u8 mdio_find_phy_by_id(u8 mac_idx, u16 match_id1, u16 match_id2,
-		       u16 id2_mask, u16 *id1, u16 *id2);
-u8 xgmii_mdio_scan_phy_address(u8 mac_idx);
-void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg);
+int mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_select_page(u8 mac_idx, u8 phy_addr, u8 reg,
 		      u8 page);
 void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an);
-void mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
+int mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
 int mdio_soft_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_set_phy_an(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_setup_copper_an(u8 mac_idx, u8 phy_addr, u8 reg);
@@ -50,7 +46,6 @@ void mdio_set_sgmii_an_bypass_mode(u8 mac_idx, u8 phy_addr);
 /* --- Stub loopback + PG --- */
 void mdio_disable_stub_lb(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_set_stub_lb(u8 mac_idx, u8 phy_addr, u8 reg);
-void mdio_setup_start_pg(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_phy_88e1512_packet_64bytes_gen(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_phy_88e1512_packet_gen_stop(u8 mac_idx, u8 phy_addr, u8 reg);
 void mdio_check_packet_gen_result(u8 mac_idx, u8 phy_addr, u8 reg);
@@ -58,8 +53,6 @@ void mdio_check_packet_gen_result(u8 mac_idx, u8 phy_addr, u8 reg);
 void realtek_conf(u8 mac_idx, int phy_addr);
 
 /* --- Realtek PHY auto-neg enable/disable (SGMII bit-12) + AN wait --- */
-void mdio_setup_realtek_phy_autoneg(u8 mac_idx);
-void mdio_disable_sgmii_autoneg(u8 mac_idx);
 void mdio_rmii_enable_mii_loopback(u8 mac_idx, u8 phy_addr);
 void mdio_rmii_disable_mii_loopback(u8 mac_idx, u8 phy_addr);
 void mdio_disable_realtek_phy_autoneg(u8 mac_idx, u8 phy_addr,
@@ -76,4 +69,13 @@ int eth_xgmii_TUNIT_sw_reset(u32 phyaddr);
 int eth_xgmii_copper_sw_reset(u32 phyaddr);
 void xgmii_enable_phy_loopback(u8 mac_idx, u32 phyaddr);
 void xgmii_disable_phy_loopback(u8 mac_idx, u32 phyaddr);
+
+int eth_mdio_phy_init(u8 mac_idx, enum ax_eth_speed speed, int mode);
+int eth_mdio_phy_up(u8 mac_idx);
+int eth_mdio_phy_deinit(u8 mac_idx);
+u8 eth_mdio_phy_addr(u8 mac_idx);
+u8 eth_mdio_phy_type(u8 mac_idx);
+void eth_mdio_phy_an(u8 mac_idx, bool on);
+u32 eth_mdio_phy_wait_an(u8 mac_idx);
+void eth_mdio_phy_pkt_gen(u8 mac_idx);
 #endif

@@ -4,8 +4,8 @@
  * Nguyen Nam Huy namhuyngn03@gmail.com
  */
 
-#ifndef __MDIO_H
-#define __MDIO_H
+#ifndef __AX_MDIO_H
+#define __AX_MDIO_H
 
 #include <linux/types.h>
 #include <linux/errno.h>
@@ -18,23 +18,9 @@ struct ax_mdio_ops {
 };
 extern struct ax_mdio_ops mdio;
 
-static inline int ax_mdio_read(int bus, int addr, int devad, int reg) {
-    if (mdio.read == NULL) return -EIO;
-
-    return mdio.read(bus, addr, devad, reg);
-}
-
-static inline int ax_mdio_write(int bus, int addr, int devad, int reg, u16 val) {
-    if (mdio.write == NULL) return -EIO;
-
-    return mdio.write(bus, addr, devad, reg, val);
-}
-
-static inline int ax_mdio_reset(int bus) {
-    if (mdio.reset == NULL) return -EIO;
-
-    return mdio.reset(bus);
-}
+int ax_mdio_read(int bus, int addr, int devad, int reg);
+int ax_mdio_write(int bus, int addr, int devad, int reg, u16 val);
+int ax_mdio_reset(int bus);
 
 static inline int ax_mdio_read_id(int bus, int addr, int devad, u16 *id1, u16 *id2) {
     int ret;
@@ -50,4 +36,4 @@ static inline int ax_mdio_read_id(int bus, int addr, int devad, u16 *id1, u16 *i
     return 0;
 }
 
-#endif /* __MDIO_H */
+#endif /* __AX_MDIO_H */

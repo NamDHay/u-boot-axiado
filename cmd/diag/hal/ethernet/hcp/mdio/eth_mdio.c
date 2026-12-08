@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 #include <time.h>
 #include <linux/errno.h>
+#include <linux/string.h>
 #include "eth_mdio.h"
 /* packet generator burst size used by the CRC error test: 1 packet */
 #define ETH_PACKET_CRC_ERROR	0x1
@@ -13,7 +14,7 @@ static u32 mdio_base(u8 mac_idx)
 	return XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
 }
 
-static void mdio_wait(u8 mac_idx)
+static int mdio_wait(u8 mac_idx)
 {
 	u32 mac_base = mdio_base(mac_idx);
 	u32 temp = 0x0001; //MDIO Busy bit 0
@@ -25,10 +26,11 @@ static void mdio_wait(u8 mac_idx)
 			if (!mdio_timeout_reported)
 				printf("MDIO busy timeout (MDIO base 0x%x)\n", mac_base);
 			mdio_timeout_reported = true;
-			return;
+			return -ETIMEDOUT;
 		}
 	}
 	mdio_timeout_reported = false;
+	return 0;
 }
 
 enum hcp_mdio_mode {
@@ -44,14 +46,15 @@ static bool hcp_mdio_bus_valid(int bus)
 	return bus >= 0 && bus <= GMII_PORT_COUNT;
 }
 
-static void hcp_mdio_set_mode(int bus, bool c45)
+static int hcp_mdio_set_mode(int bus, bool c45)
 {
 	enum hcp_mdio_mode mode = c45 ? HCP_MDIO_MODE_C45 : HCP_MDIO_MODE_C22;
 	u32 base = mdio_base(bus);
 	u32 cfg;
+	int ret;
 
 	if (hcp_mdio_mode[bus] == mode)
-		return;
+		return 0;
 
 	if (c45) {
 		cfg = readl(base + R_MDIO_CFG_STATUS) | (1 << 6);
@@ -60,34 +63,48 @@ static void hcp_mdio_set_mode(int bus, bool c45)
 	} else {
 		writel(0x0b1c, base + R_MDIO_CFG_STATUS);
 	}
-	mdio_wait(bus);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
 	hcp_mdio_mode[bus] = mode;
+	return 0;
 }
 
 static int hcp_mdio_read(int bus, int addr, int devad, int reg)
 {
 	bool c45 = devad != MDIO_DEVAD_NONE;
 	u32 base;
+	int ret;
 
 	if (!hcp_mdio_bus_valid(bus))
 		return -EINVAL;
 
-	hcp_mdio_set_mode(bus, c45);
+	ret = hcp_mdio_set_mode(bus, c45);
+	if (ret)
+		return ret;
 	base = mdio_base(bus);
 
-	mdio_wait(bus);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
 	if (!c45) {
 		writel((1 << 15) | ((addr & 0x1F) << 5) | (reg & 0x1F),
 		       base + R_MDIO_COMMAND);
-		mdio_wait(bus);
+		ret = mdio_wait(bus);
+		if (ret)
+			return ret;
 		return readl(base + R_MDIO_DATA) & 0xFFFF;
 	}
 
 	writel((addr << 5) | devad, base + R_MDIO_COMMAND);
 	writel(reg, base + R_MDIO_REGADDR);
-	mdio_wait(bus);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
 	writel(0x8000 | (addr << 5) | devad, base + R_MDIO_COMMAND);
-	mdio_wait(bus);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
 	return readl(base + R_MDIO_DATA) & 0xFFFF;
 }
 
@@ -95,25 +112,31 @@ static int hcp_mdio_write(int bus, int addr, int devad, int reg, u16 val)
 {
 	bool c45 = devad != MDIO_DEVAD_NONE;
 	u32 base;
+	int ret;
 
 	if (!hcp_mdio_bus_valid(bus))
 		return -EINVAL;
 
-	hcp_mdio_set_mode(bus, c45);
+	ret = hcp_mdio_set_mode(bus, c45);
+	if (ret)
+		return ret;
 	base = mdio_base(bus);
 
-	mdio_wait(bus);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
 	if (!c45) {
 		writel(((addr & 0x1F) << 5) | (reg & 0x1F),
 		       base + R_MDIO_COMMAND);
 	} else {
 		writel((addr << 5) | devad, base + R_MDIO_COMMAND);
 		writel(reg, base + R_MDIO_REGADDR);
-		mdio_wait(bus);
+		ret = mdio_wait(bus);
+		if (ret)
+			return ret;
 	}
 	writel(val, base + R_MDIO_DATA);
-	mdio_wait(bus);
-	return 0;
+	return mdio_wait(bus);
 }
 
 static int hcp_mdio_reset(int bus)
@@ -189,91 +212,6 @@ void mdio_set_phy_powerdown(u8 mac_idx, u8 phy_addr, u8 reg)
 
 
 /*
- * Find the PHY with MDIO C22 and read its ID.
- * Returns the PHY address, or INVALID_MAC_IDX if no PHY is found.
- */
-u8 mdio_find_phy_id(u8 mac_idx, uint16_t *id1, uint16_t *id2)
-{
-    if (id1 == NULL || id2 == NULL) {
-        return INVALID_MAC_IDX;
-	}
-
-	for (u8 phy_addr = 0; phy_addr < 32; phy_addr++) {
-		*id1 = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 2); // Read PHY ID1
-		*id2 = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 3); // Read PHY ID2
-
-		if ((*id1 != 0xFFFF && *id1 != 0x0000) &&
-		    (*id2 != 0xFFFF && *id2 != 0x0000)) {
-			printf("MDIO Found PHY at addr: 0x%x\n", phy_addr);
-			printf("ID1: 0x%x\n", *id1);
-			printf("ID2: 0x%x\n", *id2);
-			return phy_addr;
-		}
-	}
-	return INVALID_MAC_IDX;
-}
-u8 mdio_find_phy_by_id(u8 mac_idx, u16 match_id1, u16 match_id2,
-		       u16 id2_mask, u16 *id1, u16 *id2)
-{
-	if (id1 == NULL || id2 == NULL)
-		return INVALID_MAC_IDX;
-
-	for (u8 phy_addr = 0; phy_addr < 32; phy_addr++) {
-		*id1 = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 2);
-		*id2 = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 3);
-
-		if (*id1 == match_id1 &&
-		    (*id2 & id2_mask) == (match_id2 & id2_mask)) {
-			printf("MDIO Found PHY at addr: 0x%x\n", phy_addr);
-			printf("ID1: 0x%x\n", *id1);
-			printf("ID2: 0x%x\n", *id2);
-			return phy_addr;
-		}
-	}
-	return INVALID_MAC_IDX;
-}
-/*
- * Find the PHY with MDIO C45 and read its ID.
- * Returns the PHY address if a PHY is found.
- */
-u8 xgmii_mdio_scan_phy_address(u8 mac_idx)
-{
-	uint16_t id1, id2;
-	for (u8 phyaddr = 0; phyaddr < 32; phyaddr++) {
-		// Read ID1 (Device 1, reg 0x02)
-		id1 = ax_mdio_read(mac_idx, phyaddr, 1, 0x02);
-		// Read ID2 (Device 1, reg 0x03)
-		id2 = ax_mdio_read(mac_idx, phyaddr, 1, 0x03);
-
-		if ((id1 != 0xFFFF && id1 != 0x0000) ||
-		    (id2 != 0xFFFF && id2 != 0x0000)) {
-			printf("Found PHY at addr: %d\n", phyaddr);
-			printf("PMA/PMD Device Identifier 1: %d\n", id1);
-			printf("PMA/PMD Device Identifier 2: %d\n", id2);
-
-			id1 = ax_mdio_read(mac_idx, phyaddr, 1, 0x0E);
-			id2 = ax_mdio_read(mac_idx, phyaddr, 1, 0x0F);
-
-			printf("PMA/PMD Package Identifier 1: %d\n", id1);
-			printf("PMA/PMD Package Identifier 2: %d\n", id2);
-
-			id1 = ax_mdio_read(mac_idx, phyaddr, 3, 0x02);
-			id2 = ax_mdio_read(mac_idx, phyaddr, 3, 0x03);
-			printf("PCS Device Identifier 1: %d\n", id1);
-			printf("PCS Device Identifier 2: %d\n", id2);
-
-			id1 = ax_mdio_read(mac_idx, phyaddr, 3, 0x0E);
-			id2 = ax_mdio_read(mac_idx, phyaddr, 3, 0x0F);
-			printf("PCS Package Identifier 1: %d\n", id1);
-			printf("PCS Package Identifier 2: %d\n", id2);
-
-			return phyaddr;
-		}
-	}	
-	return INVALID_MAC_IDX;
-}
-
-/*
  * Setup PHY mode. Reg 18_20[2:0]
  * 000 = RGMII (System mode) to Copper
  * 001 = SGMII (System mode) to Copper
@@ -281,9 +219,11 @@ u8 xgmii_mdio_scan_phy_address(u8 mac_idx)
  * 011 = RGMII (System mode) to 100BASE-FX
  * 100 = RGMII (System mode) to SGMII (Media mode)
  */
-void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
+int mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
 {
-	u32 regval;
+	ulong start;
+	int ret = 0;
+	int regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 18); //select page 18
 	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20); //Control Reg
 	regval &= ~0x7; // Clear MODE[2:0] bits
@@ -295,10 +235,24 @@ void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
 	//Must be followed by a software reset to take effect.
 	regval = regval | (1 << 15); //Reset
 	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20, regval);
-	do {
+	start = get_timer(0);
+	while (1) {
 		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20);
-	} while ((regval & (1 << 15)) != 0); // Wait until reset done
+		if (regval < 0) {
+			ret = regval;
+			break;
+		}
+		if (!(regval & (1 << 15)))
+			break;
+		if (get_timer(start) > MDIO_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY mode reset timeout\n");
+			ret = -ETIMEDOUT;
+			break;
+		}
+		mdelay(1);
+	}
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
+	return ret;
 }
 
 /*
@@ -365,19 +319,37 @@ void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an)
 	mdio_phy_config_pcs(mac_idx, phy_addr, reg, copper_an);
 }
 
-/* PHY software reset: Reg 0_0[15], wait until it self-clears */
-void mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
+static int mdio_wait_reset_done(u8 mac_idx, u8 phy_addr)
 {
-	u32 regval;
+	ulong start;
+	int regval;
+
+	start = get_timer(0);
+	while (1) {
+		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
+		if (regval < 0)
+			return regval;
+		if (!(regval & (1 << 15)))
+			return 0;
+		if (get_timer(start) > MDIO_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY reset timeout\n");
+			return -ETIMEDOUT;
+		}
+		mdelay(1);
+	}
+}
+
+/* PHY software reset: Reg 0_0[15], wait until it self-clears */
+int mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
+{
+	int regval;
 
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); //Control Reg
 	regval = regval | (1 << 15); //Reset PHY
 	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 
-	do {
-		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
-	} while ((regval & (1 << 15)) != 0); // Wait until reset done
+	return mdio_wait_reset_done(mac_idx, phy_addr);
 }
 
 int mdio_soft_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
@@ -579,35 +551,10 @@ void mdio_disable_stub_lb(u8 mac_idx, u8 phy_addr, u8 reg)
 	mdelay(10);
 }
 
-/* Start the Marvell PHY packet generator (page 6) over MDIO C22 */
-void mdio_setup_start_pg(u8 mac_idx, u8 phy_addr, u8 reg)
-{
-	mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
-
-	/* Gap between packets of the PHY packet generator (copper) */
-	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 19, 0x0C); // IPG = 12 byte
-
-	/* CRC counter reset */
-	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18, 0x10); // Reg 18, bit 4 = 1
-	mdelay(100);
-
-	// Config Packet Generator:
-	uint16_t pg_ctrl = (0xFE << 8) | // burst size = 0xFE packets
-			   (0 << 7) | // Trigger send  (0: start)
-			   (0 << 6) | // no self-clear
-			   (1 << 4) | // Enable CRC checker
-			   (1 << 3) | // Enable PG
-			   (0 << 2) | // Payload pseudo-random
-			   (0 << 1) | // Packet length: 64 byte
-			   (0 << 0); // Don't check CRC
-
-	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16, pg_ctrl); // start send packet
-	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
-}
-
 void realtek_conf(u8 mac_idx, int phy_addr)
 {
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, 0x8000);  
+    mdio_wait_reset_done(mac_idx, phy_addr);
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0xd08);  
     // ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x11, 0xc);  
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x15, 0x11);  
@@ -618,24 +565,6 @@ void realtek_conf(u8 mac_idx, int phy_addr)
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0x0);
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x9, 0x300);
     ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x0, 0x1240);
-}
-void mdio_setup_realtek_phy_autoneg(u8 mac_idx)
-{
-	u32 rval;
-	u32 sgmii_base =
-		SGMII0_BASE + ((mac_idx - 1) * SGMII_CONFIG_RANGE);
-	rval = readl(sgmii_base + 0x1c00);
-	rval = (rval | (0x1 << 12));
-	writel(rval, sgmii_base + 0x1c00);
-}
-void mdio_disable_sgmii_autoneg(u8 mac_idx)
-{
-	u32 rval;
-	u32 sgmii_base =
-		SGMII0_BASE + ((mac_idx - 1) * SGMII_CONFIG_RANGE);
-	rval = readl(sgmii_base + 0x1c00);
-	rval = (rval & ~(0x1 << 12));
-	writel(rval, sgmii_base + 0x1c00);
 }
 void mdio_rmii_enable_mii_loopback(u8 mac_idx, u8 phy_addr)
 {
@@ -705,11 +634,15 @@ int eth_init_exPhy(u8 mac_idx, u8 phyaddr, eth_test_options opt,
 	int status = 0;
 
 	//Reset PHY
-	mdio_reset_phy(mac_idx, phyaddr, reg);
+	status = mdio_reset_phy(mac_idx, phyaddr, reg);
+	if (status < 0)
+		return status;
 
 	//Setup PHY mode: SGMII (System mode) to Copper
 	if (opt.exPhy_mode == ENA_EX_PHY_MODE) {
-		mdio_setup_phy_mode(mac_idx, phyaddr, reg);
+		status = mdio_setup_phy_mode(mac_idx, phyaddr, reg);
+		if (status < 0)
+			return status;
 	}
 
 	// Setup bypass AN for PHY
@@ -816,26 +749,6 @@ int eth_xgmii_copper_sw_reset(u32 phyaddr)
 	printf("Done PCS SW Reset Copper\n");
 	return 0;
 }
-/* Read the firmware revision */
-static inline int eth_read_fw_revision(u32 phyaddr)
-{
-	u32 revison_ab = 0, revison_cd = 0, revison = 0;
-	int status;
-
-	revison_ab = ax_mdio_read(0, phyaddr, 1, 0xc011);
-	revison_cd = ax_mdio_read(0, phyaddr, 1, 0xc012);
-
-	if ((revison_ab != 0) && (revison_ab != 0xffff) && (revison_cd != 0) &&
-	    (revison_cd != 0xffff)) {
-		revison = (revison_ab << 16) | revison_cd;
-		printf("Found Firmware Revison: %d", revison);
-		status = 1;
-	} else {
-		printf("Firmware not found");
-		status = 0;
-	}
-	return status;
-}
 void xgmii_enable_phy_loopback(u8 mac_idx, u32 phyaddr)
 {
 	u32 reg_val = 0;
@@ -900,4 +813,191 @@ void mdio_check_packet_gen_result(u8 mac_idx, u8 phy_addr, u8 reg)
 	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18);
 	printf("reg18:%x\n", regval);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
+}
+
+struct eth_mdio_cfg {
+	bool valid;
+	enum ax_eth_speed speed;
+	int mode;
+	u8 phy_addr;
+	u8 phy_type;
+	int link;
+};
+
+static struct eth_mdio_cfg eth_mdio_state[GMII_PORT_COUNT + 1];
+
+static struct eth_mdio_cfg *eth_mdio_get(u8 mac_idx)
+{
+	return mac_idx <= GMII_PORT_COUNT ? &eth_mdio_state[mac_idx] : NULL;
+}
+
+static const char *eth_mdio_if_name(enum ax_eth_speed speed)
+{
+	switch (speed) {
+	case AX_ETH_10G:
+		return "XGMII";
+	case AX_ETH_100M:
+		return "RMII";
+	default:
+		return "SGMII";
+	}
+}
+
+int eth_mdio_phy_init(u8 mac_idx, enum ax_eth_speed speed, int mode)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+	const struct ax_phy_desc *desc;
+	eth_test_options opt = { mode, DIS_EX_PHY_AN_BYBASS, ENA_EX_PHY_MODE };
+
+	if (!cfg)
+		return -EINVAL;
+
+	memset(cfg, 0, sizeof(*cfg));
+	cfg->speed = speed;
+	cfg->mode = mode;
+	cfg->phy_addr = INVALID_MAC_IDX;
+	cfg->phy_type = UNKNOWNED_PHY;
+
+	desc = ax_phy_probe(mac_idx, speed, &cfg->phy_addr);
+	if (!desc) {
+		printf("%s PHY not found\n", eth_mdio_if_name(speed));
+		return -ENODEV;
+	}
+
+	switch (speed) {
+	case AX_ETH_10G:
+		if (eth_xgmii_TUNIT_sw_reset(cfg->phy_addr) ||
+		    eth_xgmii_copper_sw_reset(cfg->phy_addr)) {
+			printf("XGMII PHY reset failed\n");
+			return -ETIMEDOUT;
+		}
+		xgmii_enable_phy_loopback(mac_idx, cfg->phy_addr);
+		cfg->valid = true;
+		return 1;
+	case AX_ETH_100M:
+		mdio_rmii_enable_mii_loopback(mac_idx, cfg->phy_addr);
+		mdelay(1000);
+		cfg->valid = true;
+		return 1;
+	case AX_ETH_1G:
+		cfg->phy_type = desc->phy_type;
+		cfg->valid = true;
+		cfg->link = eth_init_exPhy(mac_idx, cfg->phy_addr, opt,
+					   cfg->phy_type);
+		return cfg->link;
+	default:
+		return -EINVAL;
+	}
+}
+
+int eth_mdio_phy_up(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return -EINVAL;
+	if (cfg->speed != AX_ETH_1G)
+		return 0;
+	if (cfg->phy_type == UNKNOWNED_PHY)
+		return -ENODEV;
+
+	if ((cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK ||
+	     cfg->mode == EXTERNAL_PHY_COPPER) && cfg->link != 1) {
+		printf("External PHY copper link down: %d\n", cfg->link);
+		return -ENOLINK;
+	}
+
+	if (cfg->mode != EXTERNAL_PHY_COPPER &&
+	    (cfg->phy_type == REALTEK_PHY ||
+	     cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK) &&
+	    wait_auto_neg_comple(mac_idx, cfg->phy_addr, cfg->phy_type) != 1)
+		return -ENOLINK;
+
+	return 0;
+}
+
+int eth_mdio_phy_deinit(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+	int ret;
+
+	if (!cfg || !cfg->valid)
+		return 0;
+
+	switch (cfg->speed) {
+	case AX_ETH_10G:
+		xgmii_disable_phy_loopback(mac_idx, cfg->phy_addr);
+		ret = eth_xgmii_copper_sw_reset(cfg->phy_addr);
+		break;
+	case AX_ETH_100M:
+		mdio_rmii_disable_mii_loopback(mac_idx, cfg->phy_addr);
+		ret = mdio_soft_reset_phy(mac_idx, cfg->phy_addr,
+					  UNKNOWNED_PHY);
+		break;
+	case AX_ETH_1G:
+		if (cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK) {
+			mdio_disable_stub_lb(mac_idx, cfg->phy_addr,
+					     cfg->phy_type);
+		} else if (cfg->mode == EXTERNAL_PHY_LOOPBACK) {
+			mdio_disable_exphy_lb(mac_idx, cfg->phy_addr,
+					      cfg->phy_type);
+			if (cfg->phy_type == MARVELL_PHY)
+				mdio_setup_copper_an(mac_idx, cfg->phy_addr,
+						     cfg->phy_type);
+		}
+		ret = mdio_soft_reset_phy(mac_idx, cfg->phy_addr,
+					  cfg->phy_type);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+	cfg->valid = false;
+	return ret;
+}
+
+u8 eth_mdio_phy_addr(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	return cfg ? cfg->phy_addr : INVALID_MAC_IDX;
+}
+
+u8 eth_mdio_phy_type(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	return cfg ? cfg->phy_type : UNKNOWNED_PHY;
+}
+
+void eth_mdio_phy_an(u8 mac_idx, bool on)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return;
+	if (on)
+		mdio_setup_copper_an(mac_idx, cfg->phy_addr, cfg->phy_type);
+	else
+		mdio_disable_realtek_phy_autoneg(mac_idx, cfg->phy_addr,
+						 cfg->phy_type);
+}
+
+u32 eth_mdio_phy_wait_an(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return 0;
+	return wait_auto_neg_comple(mac_idx, cfg->phy_addr, cfg->phy_type);
+}
+
+void eth_mdio_phy_pkt_gen(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return;
+	mdio_phy_88e1512_packet_64bytes_gen(mac_idx, cfg->phy_addr,
+					    cfg->phy_type);
 }

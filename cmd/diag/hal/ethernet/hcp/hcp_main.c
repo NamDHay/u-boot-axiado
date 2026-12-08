@@ -41,13 +41,6 @@ struct ax_hcp_ops hcp = {
     .send = hcp_send
 };
 
-/*
- * PHY config applied by the last hcp_phy_init() on each port, so that
- * hcp_stop_link_up() can undo exactly the loopback mode that was set up.
- * Indexed by mac_idx (0 = XGMII, 1..GMII_PORT_COUNT = SGMII/RMII).
- */
-static struct ax_phy_info hcp_phy_state[GMII_PORT_COUNT + 1];
-static bool hcp_phy_configured[GMII_PORT_COUNT + 1];
 static enum ax_eth_speed hcp_eth_speed[GMII_PORT_COUNT + 1] = {
 	[0 ... GMII_PORT_COUNT] = AX_ETH_1G,
 };
@@ -132,86 +125,40 @@ static int hcp_mac_init(unsigned mac_idx, enum ax_eth_speed speed)
 static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info,
 			enum ax_eth_speed speed)
 {
-	const struct ax_phy_desc *desc = NULL;
-	u8 phyaddr = INVALID_MAC_IDX, phy_type = UNKNOWNED_PHY;
-	int test_result = 1;
+	int test_result;
 	eth_test_options opt = { test_ops, DIS_EX_PHY_AN_BYBASS, ENA_EX_PHY_MODE };
 
 	if (mac_idx > GMII_PORT_COUNT || !ax_speed_get(speed, mac_idx))
 		return -EINVAL;
 	hcp_eth_speed[mac_idx] = speed;
 
-	if (info) {
-		info->phyaddr = INVALID_MAC_IDX;
-		info->phy_type = UNKNOWNED_PHY;
+	if (info)
 		info->opt = opt;
-	}
 
 	switch (speed) {
 	case AX_ETH_10G:
-		desc = ax_phy_probe(mac_idx, speed, &phyaddr);
-		if (!desc) {
-			printf("XGMII PHY not found\n");
-			return -ENODEV;
-		}
-		if (eth_xgmii_TUNIT_sw_reset(phyaddr) ||
-		    eth_xgmii_copper_sw_reset(phyaddr)) {
-			printf("XGMII PHY reset failed\n");
-			return -ETIMEDOUT;
-		}
-		xgmii_enable_phy_loopback(mac_idx, phyaddr);
-		hcp_phy_state[mac_idx].phyaddr = phyaddr;
-		hcp_phy_configured[mac_idx] = true;
-		break;
+		return eth_mdio_phy_init(mac_idx, speed, test_ops);
 	case AX_ETH_100M:
 		eth_rmii_pinctrl_config();
 		mdelay(1000);
 		eth_setup_gpio_rmii();
 		mdelay(50);
-		desc = ax_phy_probe(mac_idx, speed, &phyaddr);
-		if (!desc) {
-			printf("RMII PHY not found\n");
-			return -ENODEV;
-		}
-		mdio_rmii_enable_mii_loopback(mac_idx, phyaddr);
-		mdelay(1000);
-		hcp_phy_state[mac_idx].phyaddr = phyaddr;
-		hcp_phy_configured[mac_idx] = true;
-		break;
+		return eth_mdio_phy_init(mac_idx, speed, test_ops);
 	case AX_ETH_1G:
 		printf("Start Init: Port[%d]\n", mac_idx - 1);
-		desc = ax_phy_probe(mac_idx, speed, &phyaddr);
-		if (!desc) {
-			printf("SGMII PHY not found\n");
-			return -ENODEV;
-		}
-		phy_type = desc->phy_type;
+		test_result = eth_mdio_phy_init(mac_idx, speed, test_ops);
+		if (eth_mdio_phy_type(mac_idx) == UNKNOWNED_PHY)
+			return test_result;
 
-		test_result = eth_init_exPhy(mac_idx, phyaddr, opt, phy_type);
-
-		if (phy_type == MARVELL_PHY &&
+		if (eth_mdio_phy_type(mac_idx) == MARVELL_PHY &&
 		    test_ops == EXTERNAL_PHY_LOOPBACK)
-			mdio_disable_sgmii_autoneg(mac_idx);
+			sgmii_set_an(mac_idx, false);
 		else
-			mdio_setup_realtek_phy_autoneg(mac_idx);
-
-		if (hcp_mac_idx_valid(mac_idx)) {
-			hcp_phy_state[mac_idx].phyaddr = phyaddr;
-			hcp_phy_state[mac_idx].phy_type = phy_type;
-			hcp_phy_state[mac_idx].opt = opt;
-			hcp_phy_configured[mac_idx] = true;
-		}
-		break;
+			sgmii_set_an(mac_idx, true);
+		return test_result;
 	default:
 		return -EINVAL;
 	}
-
-	if (info) {
-		info->phyaddr = phyaddr;
-		info->phy_type = phy_type;
-		info->opt = opt;
-	}
-	return test_result;
 }
 /*
  * Wait for the SGMII link (sync + auto-neg complete) of an already
@@ -239,47 +186,26 @@ static int hcp_start_link_up(unsigned mac_idx)
  */
 static int hcp_stop_link_up(unsigned mac_idx)
 {
-	struct ax_phy_info *phy;
 	u32 mac_base, regval;
 
 	if (mac_idx > GMII_PORT_COUNT)
 		return -EINVAL;
 
-	phy = &hcp_phy_state[mac_idx];
 	switch (hcp_eth_speed[mac_idx]) {
 	case AX_ETH_10G:
-		if (hcp_phy_configured[mac_idx]) {
-			xgmii_disable_phy_loopback(mac_idx, phy->phyaddr);
-			eth_xgmii_copper_sw_reset(phy->phyaddr);
-		}
-		hcp_phy_configured[mac_idx] = false;
+		eth_mdio_phy_deinit(mac_idx);
 		xgmii_disable_near_loopback();
 		mac_stop_10g();
 		return 0;
 	case AX_ETH_100M:
-		if (hcp_phy_configured[mac_idx]) {
-			mdio_rmii_disable_mii_loopback(mac_idx, phy->phyaddr);
-			mdio_soft_reset_phy(mac_idx, phy->phyaddr, UNKNOWNED_PHY);
-		}
+		eth_mdio_phy_deinit(mac_idx);
 		break;
 	default:
 		if (!hcp_mac_idx_valid(mac_idx))
 			return -EINVAL;
-		if (hcp_phy_configured[mac_idx] &&
-		    phy->phyaddr != INVALID_MAC_IDX) {
-			if (phy->opt.eth_run_test_ops == EXTERNAL_PHY_RJ45_LOOPBACK)
-				mdio_disable_stub_lb(mac_idx, phy->phyaddr, phy->phy_type);
-			else if (phy->opt.eth_run_test_ops == EXTERNAL_PHY_LOOPBACK) {
-				mdio_disable_exphy_lb(mac_idx, phy->phyaddr, phy->phy_type);
-				if (phy->phy_type == MARVELL_PHY)
-					mdio_setup_copper_an(mac_idx, phy->phyaddr,
-							     phy->phy_type);
-			}
-			mdio_soft_reset_phy(mac_idx, phy->phyaddr, phy->phy_type);
-		}
+		eth_mdio_phy_deinit(mac_idx);
 		break;
 	}
-	hcp_phy_configured[mac_idx] = false;
 
 	disable_internal_near_end_lb(mac_idx);
 
@@ -418,32 +344,9 @@ static int hcp_eth_mac_idx(struct net_dev *port)
 	return mac_idx;
 }
 
-static int hcp_eth_sgmii_phy_up(unsigned mac_idx, int test_ops,
-				struct ax_phy_info *info, int phy_ret)
-{
-	if (info->phy_type == UNKNOWNED_PHY)
-		return -ENODEV;
-
-	if ((test_ops == EXTERNAL_PHY_RJ45_LOOPBACK ||
-	     test_ops == EXTERNAL_PHY_COPPER) && phy_ret != 1) {
-		printf("External PHY copper link down: %d\n", phy_ret);
-		return -ENOLINK;
-	}
-
-	if (test_ops != EXTERNAL_PHY_COPPER &&
-	    (info->phy_type == REALTEK_PHY ||
-	     test_ops == EXTERNAL_PHY_RJ45_LOOPBACK) &&
-	    wait_auto_neg_comple(mac_idx, info->phyaddr, info->phy_type) != 1)
-		return -ENOLINK;
-
-	return 0;
-}
-
 static int hcp_eth_start(struct net_dev *port)
 {
 	struct ax_phy_info def = {
-		.phyaddr = INVALID_MAC_IDX,
-		.phy_type = UNKNOWNED_PHY,
 		.opt = { .eth_run_test_ops = EXTERNAL_PHY_COPPER },
 	};
 	struct ax_phy_info *info = port->priv_pdata ? port->priv_pdata : &def;
@@ -459,11 +362,9 @@ static int hcp_eth_start(struct net_dev *port)
 		ret = hcp_phy_init(mac_idx, test_ops, info, speed);
 		if (ret < 0)
 			return ret;
-		if (speed == AX_ETH_1G) {
-			ret = hcp_eth_sgmii_phy_up(mac_idx, test_ops, info, ret);
-			if (ret)
-				return ret;
-		}
+		ret = eth_mdio_phy_up(mac_idx);
+		if (ret)
+			return ret;
 	}
 
 	return hcp_mac_init(mac_idx, speed);

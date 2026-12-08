@@ -34,12 +34,10 @@
 
 /* ===================== Part 1: helper functions ===================== */
 
-static void eth_dev_init(struct net_dev *dev, struct ax_phy_info *info,
+static void eth_dev_cfg(struct net_dev *dev, struct ax_phy_info *info,
 			 u8 mac_idx, enum ax_eth_speed speed, int test_ops)
 {
 	memset(info, 0, sizeof(*info));
-	info->phyaddr = INVALID_MAC_IDX;
-	info->phy_type = UNKNOWNED_PHY;
 	info->opt.eth_run_test_ops = test_ops;
 
 	memset(dev, 0, sizeof(*dev));
@@ -274,7 +272,7 @@ static int eth_mac_internal_lb(u8 mac_idx)
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 
 	if (eth_lb_start(&dev) < 0) {
 		printf("MAC init failed\n");
@@ -309,7 +307,7 @@ static int eth_mac_external_lb(struct net_dev *dev, struct ax_phy_info *info)
 	u8 retry = 3;
 	unsigned char dest_mac[ETH_TEST_MAC_SIZE] = { 0x01, 0xaa, 0xaa,
 						      0xaa, 0xaa, 0xaa };
-	bool marvell_lb = info->phy_type == MARVELL_PHY &&
+	bool marvell_lb = eth_mdio_phy_type(mac_idx) == MARVELL_PHY &&
 			  info->opt.eth_run_test_ops == EXTERNAL_PHY_LOOPBACK;
 
 	if (marvell_lb) {
@@ -328,9 +326,8 @@ try_again:
 			sgmii_link_try(mac_idx);
 			goto try_again;
 		}
-		if (info->phy_type == REALTEK_PHY)
-			mdio_disable_realtek_phy_autoneg(mac_idx, info->phyaddr,
-							 info->phy_type);
+		if (eth_mdio_phy_type(mac_idx) == REALTEK_PHY)
+			eth_mdio_phy_an(mac_idx, false);
 		return 0;
 	}
 	printf("Internal PHY - Link Up!\n");
@@ -347,7 +344,7 @@ static int eth_sgmii_external_phy_lb(u8 mac_idx)
 	struct net_dev dev;
 	struct ax_phy_info info;
 
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
 	ret = eth_lb_start(&dev);
 	if (ret < 0) {
 		printf("External PHY init failed: %d\n", ret);
@@ -371,7 +368,7 @@ static int eth_sgmii_rj45_lb(u8 mac_idx)
 	struct net_dev dev;
 	struct ax_phy_info info;
 
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G,
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G,
 		     EXTERNAL_PHY_RJ45_LOOPBACK);
 	ret = eth_lb_start(&dev);
 	if (ret < 0) {
@@ -400,7 +397,7 @@ static int eth_rmii_external_lb(u8 mac_idx)
 						      0x00, 0x00, 0x00 };
 
 	printf("Start Init: RMII Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_100M, EXTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_100M, EXTERNAL_PHY_LOOPBACK);
 	ret = eth_lb_start(&dev);
 	if (ret < 0)
 		return CMD_RET_FAILURE;
@@ -436,7 +433,7 @@ static int eth_xgmii_internal_lb(u8 port)
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: XGMII Port: %d\n", port - 1);
-	eth_dev_init(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
+	eth_dev_cfg(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
 		     INTERNAL_PHY_LOOPBACK);
 	eth_lb_start(&dev);
 	ax_hcp_start_link_up(ETH_XGMII_MAC_IDX);
@@ -466,7 +463,7 @@ static int eth_xgmii_external_lb(u8 port)
 						      0xaa, 0xaa, 0xaa };
 
 	printf("Start Init: XGMII Port: %d\n", port - 1);
-	eth_dev_init(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
+	eth_dev_cfg(&dev, &info, ETH_XGMII_MAC_IDX, AX_ETH_10G,
 		     EXTERNAL_PHY_LOOPBACK);
 	ret = eth_lb_start(&dev);
 	if (ret < 0)
@@ -631,7 +628,7 @@ static int eth_mac_auto_neg_mon(u8 mac_idx)
 	       mac_idx - 1);
 	auto_neg_mon_clear_bit(mac_idx);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
 		return eth_test_fail(&dev);
@@ -655,7 +652,7 @@ static int eth_mac_ge_mon(u8 mac_idx)
 	printf("======== SGMII %d - GE MON TEST =========\n", mac_idx - 1);
 	ge_mon_clear_bit(mac_idx);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
 		return eth_test_fail(&dev);
@@ -681,7 +678,7 @@ static int eth_broadcast_frame(u8 mac_idx)
 	printf("======== SGMII %d - BROADCAST FRAME TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
 		return eth_test_fail(&dev);
@@ -705,7 +702,7 @@ static int eth_crc_fwd(u8 mac_idx)
 	printf("======== SGMII %d - CRC FORWARDING TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
 		return eth_test_fail(&dev);
@@ -733,7 +730,7 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
 
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
 	ret = ax_eth_start(&dev);
 	if (ret < 0) {
 		printf("External PHY init failed: %d\n", ret);
@@ -743,12 +740,11 @@ static int eth_ctrl_frame_enable(u8 mac_idx)
 	       mac_base + R_COMMAND_CONFIG);
 	if (ax_hcp_start_link_up(mac_idx)) {
 		printf("Internal PHY - Link Down!\n");
-		if (info.phy_type == REALTEK_PHY)
-			mdio_disable_realtek_phy_autoneg(mac_idx, info.phyaddr,
-							 info.phy_type);
+		if (eth_mdio_phy_type(mac_idx) == REALTEK_PHY)
+			eth_mdio_phy_an(mac_idx, false);
 		return eth_test_fail(&dev);
 	}
-	wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type);
+	eth_mdio_phy_wait_an(mac_idx);
 	status = eth_test_traffic_ctrl_frame(&dev, ETH_TEST_DFLT_FRAMES);
 	if (!status)
 		printf("Warning: control frame traffic reported errors\n");
@@ -768,7 +764,7 @@ static int eth_drop_events(u8 mac_idx)
 
 	printf("======== SGMII %d - DROP EVENTS TEST =========\n", mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, INTERNAL_PHY_LOOPBACK);
 	if (ax_eth_start(&dev) < 0) {
 		printf("MAC init failed\n");
 		return eth_test_fail(&dev);
@@ -790,20 +786,20 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 	u32 test_result = 0;
 	struct net_dev dev;
 	struct ax_phy_info info;
-	struct ax_phy_info gen_info = { .phy_type = UNKNOWNED_PHY };
+	struct ax_phy_info gen_info;
 	static unsigned char rxbuff[ETH_TEST_TRAFFIC_MAX_BUFFER];
 
 	printf("======== SGMII %d - Fragments Packets TEST =========\n",
 	       mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_COPPER);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_COPPER);
 
 	ax_hcp_mac_init(mac_idx, AX_ETH_1G);
 	ret = ax_hcp_phy_init(mac_idx, EXTERNAL_PHY_COPPER, &info,
 			      AX_ETH_1G);
-	printf("DUT PHY: phyaddr %d, phy_type %d\n", info.phyaddr,
-	       info.phy_type);
-	if (ret < 0 || info.phy_type == UNKNOWNED_PHY) {
+	printf("DUT PHY: phyaddr %d, phy_type %d\n", eth_mdio_phy_addr(mac_idx),
+	       eth_mdio_phy_type(mac_idx));
+	if (ret < 0 || eth_mdio_phy_type(mac_idx) == UNKNOWNED_PHY) {
 		printf("External PHY init failed: %d\n", ret);
 		return eth_test_fail(&dev);
 	}
@@ -825,18 +821,16 @@ static int eth_mac_fragments_packet(u8 mac_idx)
 	ret = ax_hcp_phy_init(4, EXTERNAL_PHY_COPPER, &gen_info,
 			      AX_ETH_1G);
 	printf("Generator PHY: phyaddr %d, phy_type %d\n",
-	       gen_info.phyaddr, gen_info.phy_type);
-	if (gen_info.phy_type != MARVELL_PHY) {
+	       eth_mdio_phy_addr(4), eth_mdio_phy_type(4));
+	if (eth_mdio_phy_type(4) != MARVELL_PHY) {
 		printf("Generator PHY is not 88E1512\n");
 		return eth_test_fail(&dev);
 	}
-	if (ret != 1 ||
-	    !wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type)) {
+	if (ret != 1 || !eth_mdio_phy_wait_an(mac_idx)) {
 		printf("Copper link not ready, packet generator not started\n");
 		return eth_test_fail(&dev);
 	}
-	mdio_phy_88e1512_packet_64bytes_gen(4, gen_info.phyaddr,
-					    gen_info.phy_type);
+	eth_mdio_phy_pkt_gen(4);
 	ingress_packet_error_check(mac_idx, rxbuff, ETH_TEST_TRAFFIC_MAX_BUFFER);
 	test_result = eth_print_fragments_counters(mac_idx);
 	ax_eth_stop(&dev);
@@ -858,10 +852,10 @@ static int eth_mac_hpi_mon(u8 mac_idx)
 
 	printf("======== SGMII %d - HPI MON TEST =========\n", mac_idx - 1);
 	printf("Start Init: Port: %d\n", mac_idx - 1);
-	eth_dev_init(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
+	eth_dev_cfg(&dev, &info, mac_idx, AX_ETH_1G, EXTERNAL_PHY_LOOPBACK);
 	phy = ax_eth_start(&dev);
-	printf("DUT PHY: phyaddr %d, phy_type %d\n", info.phyaddr,
-	       info.phy_type);
+	printf("DUT PHY: phyaddr %d, phy_type %d\n", eth_mdio_phy_addr(mac_idx),
+	       eth_mdio_phy_type(mac_idx));
 	if (phy < 0) {
 		printf("External PHY init failed: %d\n", phy);
 		return eth_test_fail(&dev);
@@ -871,8 +865,8 @@ static int eth_mac_hpi_mon(u8 mac_idx)
 		printf("SGMII link down: %d\n", ret);
 		return eth_test_fail(&dev);
 	}
-	if (info.phy_type == REALTEK_PHY) {
-		if (!wait_auto_neg_comple(mac_idx, info.phyaddr, info.phy_type))
+	if (eth_mdio_phy_type(mac_idx) == REALTEK_PHY) {
+		if (!eth_mdio_phy_wait_an(mac_idx))
 			return eth_test_fail(&dev);
 	}
 	if (!irq_hpi_clear_bit(mac_idx)) {

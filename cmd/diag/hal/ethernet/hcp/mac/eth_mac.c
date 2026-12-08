@@ -431,6 +431,19 @@ void enable_internal_near_end_lb(u8 mac_idx)
 	reg_val |= (1 << 1); //RX_NEAR_LPBK_EN
 	writel(reg_val, sgmii_base + 0x0010);
 }
+void sgmii_set_an(u8 mac_idx, bool on)
+{
+	u64 sgmii_base = sgmii_phy_base(mac_idx);
+	u32 reg_val;
+
+	reg_val = readl(sgmii_base + 0x1c00);
+	if (on)
+		reg_val |= (1 << 12);
+	else
+		reg_val &= ~(1 << 12);
+	writel(reg_val, sgmii_base + 0x1c00);
+}
+
 void eth_eip_enable_near_end_lb(u8 mac_idx)
 {
 	u64 sgmii_base = sgmii_phy_base(mac_idx);

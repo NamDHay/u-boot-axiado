@@ -17,6 +17,7 @@ void sgmii_fast_sim_other(u8 mac_idx);
 void sgmii_innosilicon_adjust(u8 mac_idx);
 void sgmii_innosilicon_pi_config(u8 mac_idx);
 int sgmii_link_try(u8 mac_idx);
+void sgmii_set_an(u8 mac_idx, bool on);
 
 /* --- XGMII (10G) SerDes / PCS / PMA fast-sim --- */
 void xgmii_fast_sim(void);
