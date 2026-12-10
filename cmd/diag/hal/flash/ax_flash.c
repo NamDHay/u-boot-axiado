@@ -120,13 +120,13 @@ int ax_flash_set_adrs_mode(struct nor_flash_ctrl_t *flash)
         case NOR_FLASH_JEDEC_ID_MICRON:
             /* cmd = NOR_FLASH_CMD_FLSR; */
             /* mask = NOR_FLASH_STATUS_4B; */
-            printf("Test not support Micron flash\n");
+            /* printf("Test not support Micron flash\n"); */
             break;
 
         case NOR_FLASH_JEDEC_ID_MACRONIX:
             /* cmd = NOR_FLASH_CMD_RDCR; */
             /* mask = NOR_FLASH_4BYTE_CF_MASK; */
-            printf("Test not support Macronic flash\n");
+            /* printf("Test not support Macronic flash\n"); */
             break;
 
         case NOR_FLASH_JEDEC_ID_WINBOND:
@@ -506,103 +506,85 @@ int ax_flash_erase(struct nor_flash_ctrl_t *flash, u32 addr,
     return 0;
 }
 
+/*
+ * Erase [flash_addr, flash_addr + len) and check it with a write/read/compare
+ * pass. The pattern buffers come from the malloc heap and are freed before
+ * returning; the region is tested AX_FLASH_MEMTEST_CHUNK bytes at a time so
+ * the heap usage does not depend on len.
+ */
 int ax_flash_memtest(struct nor_flash_ctrl_t *flash, u32 flash_addr,
         size_t len)
 {
     u8 *read_buf;
     u8 *write_buf;
-    size_t i;
+    u32 sector_count;
+    size_t off, chunk, i;
     int ret;
-
-    read_buf = (u8 *)FLASH_WRITE_IMAGE_READ_ADDRESS;
-    write_buf = (u8 *)FLASH_READ_IMAGE_WRITE_ADDRESS;
 
     if (!len)
         return -EINVAL;
 
+    write_buf = malloc(AX_FLASH_MEMTEST_CHUNK);
+    read_buf = malloc(AX_FLASH_MEMTEST_CHUNK);
+    if (!write_buf || !read_buf) {
+        printf("memtest: out of memory (2 x 0x%x bytes)\n",
+                AX_FLASH_MEMTEST_CHUNK);
+        ret = -ENOMEM;
+        goto out;
+    }
+
     printf("Flash address : 0x%08x\n", flash_addr);
-    printf("Length        : 0x%zx (%zu bytes)\n",
-            len, len);
-
-    printf("Write buffer  : %p\n", write_buf);
-    printf("Read buffer   : %p\n", read_buf);
-
-    /*
-     * Generate test pattern
-     */
-    printf("Generate test pattern...\n");
-
-    for (i = 0; i < len; i++)
-        write_buf[i] = (u8)(i & 0xff);
+    printf("Length        : 0x%zx (%zu bytes)\n", len, len);
 
     /*
      * Erase flash
      */
-    uint32_t sector_count = (len / NOR_FLASH_SECTOR_SIZE);
-    sector_count = (len % NOR_FLASH_SECTOR_SIZE) ?
-        (sector_count + 1) :
-        sector_count;
-
-    uint32_t block_count = (len / NOR_FLASH_BLOCK_SIZE);
-    block_count = (len % NOR_FLASH_BLOCK_SIZE) ? (block_count + 1) :
-        block_count;
+    sector_count = DIV_ROUND_UP(len, NOR_FLASH_SECTOR_SIZE);
     printf("Erase flash...\n");
     ret = ax_flash_erase(flash, flash_addr, sector_count * NOR_FLASH_SECTOR_SIZE);
     if (ret) {
         printf("Erase failed: %d\n", ret);
-        return ret;
+        goto out;
     }
 
-    /*
-     * Program flash
-     */
-    printf("Write flash...\n");
+    printf("Write/read/compare...\n");
+    for (off = 0; off < len; off += chunk) {
+        chunk = min_t(size_t, len - off, AX_FLASH_MEMTEST_CHUNK);
 
-    ret = ax_flash_write(flash, flash_addr,
-            write_buf, len);
-    if (ret) {
-        printf("Write failed: %d\n", ret);
-        return ret;
-    }
+        /* Pattern = low byte of the offset within the test region */
+        for (i = 0; i < chunk; i++)
+            write_buf[i] = (u8)((off + i) & 0xff);
 
-    /*
-     * Clear read buffer
-     */
-    memset(read_buf, 0, len);
+        ret = ax_flash_write(flash, flash_addr + off, write_buf, chunk);
+        if (ret) {
+            printf("Write failed at 0x%08zx: %d\n", flash_addr + off, ret);
+            goto out;
+        }
 
-    /*
-     * Read flash
-     */
-    printf("Read flash...\n");
+        memset(read_buf, 0, chunk);
+        ret = ax_flash_read(flash, flash_addr + off, read_buf, chunk);
+        if (ret) {
+            printf("Read failed at 0x%08zx: %d\n", flash_addr + off, ret);
+            goto out;
+        }
 
-    ret = ax_flash_read(flash, flash_addr,
-            read_buf + flash_addr, len);
-    if (ret) {
-        printf("Read failed: %d\n", ret);
-        return ret;
-    }
-
-    /*
-     * Compare
-     */
-    printf("Compare...\n");
-
-    for (i = 0; i < len; i++) {
-        if (write_buf[i] != read_buf[i]) {
-            printf("MEMTEST FAILED\n");
-            printf("Offset : 0x%zx\n", i);
-            printf("Flash  : 0x%08x\n",
-                    flash_addr + (u32)i);
-            printf("Write  : 0x%02x\n",
-                    write_buf[i]);
-            printf("Read   : 0x%02x\n",
-                    read_buf[i]);
-
-            return -EIO;
+        for (i = 0; i < chunk; i++) {
+            if (write_buf[i] != read_buf[i]) {
+                printf("MEMTEST FAILED\n");
+                printf("Offset : 0x%zx\n", off + i);
+                printf("Flash  : 0x%08zx\n", flash_addr + off + i);
+                printf("Write  : 0x%02x\n", write_buf[i]);
+                printf("Read   : 0x%02x\n", read_buf[i]);
+                ret = -EIO;
+                goto out;
+            }
         }
     }
 
     printf("MEMTEST PASSED\n");
 
-    return 0;
+out:
+    free(read_buf);
+    free(write_buf);
+    return ret;
 }

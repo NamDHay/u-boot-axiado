@@ -11,6 +11,8 @@
 #include <linux/bitops.h>
 #include <pci.h>
 
+#define PCIE_EP_READY_TIMEOUT_MS    100
+#define PCIE_RETRAIN_TIMEOUT_MS     1000
 #define PCI_MAX_PCI_DEVICES	32
 #define PCI_MAX_PCI_FUNCTIONS	8
 #define PCI_NUM_INTX	4
@@ -57,6 +59,9 @@ enum pci_ep_irq_type {
 #define PCI_CFG_SUBSYS_VENDOR_ID       0x2c
 #define PCI_CFG_SUBSYS_ID               0x2e
 #define PCI_CFG_EXP_ROM                0x30
+#define PCI_CFG_EXP_ROM_BRIDGE         0x38
+#define PCI_EXP_ROM_ADDR_MASK          0xfffff800
+#define PCI_EXP_ROM_ENABLE             0x00000001
 #define PCI_CFG_CAP_PTR                0x34
 #define PCI_CFG_MEM_BASE_LIMIT         0x20   /* Type-1: mem base [15:0], mem limit [31:16] */
 #define PCI_CFG_INT_LINE               0x3c
@@ -146,6 +151,14 @@ enum pci_ep_irq_type {
 
 #define PCI_MSIX_BIR_MASK              0x7
 #define PCI_MSIX_OFFSET_MASK           0xfffffff8
+
+/* MSI-X vector table entry, in BAR memory space (16 bytes each) */
+#define PCI_MSIX_ENTRY_SIZE            16
+#define PCI_MSIX_ENTRY_LOWER_ADDR      0x0
+#define PCI_MSIX_ENTRY_UPPER_ADDR      0x4
+#define PCI_MSIX_ENTRY_DATA            0x8
+#define PCI_MSIX_ENTRY_VECTOR_CTRL     0xc
+#define PCI_MSIX_ENTRY_CTRL_MASKBIT    BIT(0)
 
 /*
  * PCI Express Capability
@@ -369,8 +382,24 @@ enum pci_ep_irq_type {
 #define PCI_EXT_CAP_ID_RBER            0x0007
 #define PCI_EXT_CAP_ID_VC2             0x0009
 #define PCI_EXT_CAP_ID_DVSEC           0x0023
+#define PCI_EXT_CAP_ID_VF_REBAR        0x0024
 #define PCI_EXT_CAP_ID_DLF             0x0025
+#define PCI_EXT_CAP_ID_PL_16GT         0x0026
+#define PCI_EXT_CAP_ID_NPEM            0x0029
+#define PCI_EXT_CAP_ID_PL_32GT         0x002A
+#define PCI_EXT_CAP_ID_DOE             0x002E
+#define PCI_EXT_CAP_ID_DEV3            0x002F
 #define PCI_EXT_CAP_ID_IDE             0x0030
+#define PCI_EXT_CAP_ID_PL_64GT         0x0031
+
+/*
+ * Data Link Feature Extended Capability (ID 0x25)
+ *   +0x04 DLF Capabilities: bit 0 Local Scaled Flow Control Supported,
+ *                           bit 31 Data Link Feature Exchange Enable
+ *   +0x08 DLF Status:       bit 31 Remote Data Link Feature Valid
+ */
+#define AX_PCI_DLF_CAP                 0x04
+#define AX_PCI_DLF_EXCHANGE_ENABLE     0x80000000
 
 /*
  * AER Extended Capability
@@ -451,6 +480,18 @@ struct ax_pcie_bar;
 int ax_pcie_get_ep_bar(int port, u8 bus, u8 dev, u8 func, int index,
 		       struct ax_pcie_bar *bar);
 
+int ax_pcie_init_vf_bars(int port, u8 bus, u8 dev, u8 func);
+int ax_pcie_get_vf_bar(int port, u8 bus, u8 dev, u8 func, int index,
+		       struct ax_pcie_bar *bar);
+
+struct ax_pcie_exp_rom {
+	u32 addr;	/* bus address, 0 if not assigned */
+	u32 size;	/* 0 if the function has no expansion ROM */
+	bool enabled;
+};
+int ax_pcie_get_exp_rom(int port, u8 bus, u8 dev, u8 func,
+			struct ax_pcie_exp_rom *rom);
+
 void ax_pcie_print_header(int port, u8 bus, u8 dev, u8 func);
 void ax_pcie_print_capabilities(int port, u8 bus, u8 dev, u8 func);
 
@@ -490,5 +531,25 @@ int ax_pcie_ep_disable_msi(int port,
 
 int ax_pcie_ep_msi_status(int port,
 				 u8 bus, u8 dev, u8 func);
+
+int ax_pcie_ep_enable_msix(int port,
+			    u8 bus, u8 dev, u8 func);
+
+/* Programs MSI-X table entry 0 (one vector; msi->nr_vectors is ignored) */
+int ax_pcie_ep_program_msix(int port, u8 bus, u8 dev, u8 func,
+			     struct ax_pcie_msi *msi);
+
+/*
+ * Retrain the link above a function. Sets Retrain Link in the Link Control
+ * register of the given port (normally the root port, 0.0.0), then waits for
+ * Link Training to clear and Data Link Layer Link Active to be set.
+ * *speed / *width (optional) return the Link Status after the retrain.
+ * Returns -AX_PCIE_ERR_LINK_TIMEOUT or -AX_PCIE_ERR_LINK_DOWN on failure.
+ */
+int ax_pcie_retrain_link(int port, u8 bus, u8 dev, u8 func, u32 timeout_ms,
+			 u32 *speed, u32 *width);
+
+/* Enable the Data Link Feature exchange of one function (ax_pcie.c) */
+int ax_pcie_enable_datalink_feature(int port, u8 bus, u8 dev, u8 func);
 
 #endif /* __PCIE_CONF_H */

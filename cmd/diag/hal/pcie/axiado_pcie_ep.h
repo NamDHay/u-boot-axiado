@@ -21,7 +21,6 @@
 #define REG_PCIE_X2_CSR_INT_OCM_OFFSET 0x03f8
 
 #define REG_PCIE_X1_USB_MSI_INTR_MASK_ADRS_OFFSET 0x384
-#define REG_PCIE_WINROM_ADRS_OFFSET (0x0000 + 0x00FC)
 
 /* PCIE port number */
 enum axiado_pcie_port_num { PCIE_X1, PCIE_X2 };

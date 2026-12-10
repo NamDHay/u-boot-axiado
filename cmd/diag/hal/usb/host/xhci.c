@@ -5,9 +5,6 @@
  */
 #include "xhci.h"
 
-#ifdef AX_XHCI_DMA_POOL_BASE
-#include <mapmem.h>
-#endif
 #ifndef AX_XHCI_DMA_POOL_SIZE
 #define AX_XHCI_DMA_POOL_SIZE	0x80000
 #endif
@@ -26,10 +23,6 @@ void *xhci_pool_alloc(size_t size, size_t align)
 	size_t o;
 
 	if (!pool_base) {
-#ifdef AX_XHCI_DMA_POOL_BASE
-		pool_size = AX_XHCI_DMA_POOL_SIZE;
-		pool_base = map_sysmem(AX_XHCI_DMA_POOL_BASE, pool_size);
-#else
 		size_t sz;
 
 		/* 64KB aligned so the 64KB bounce buffer never crosses a 64KB line;
@@ -41,7 +34,6 @@ void *xhci_pool_alloc(size_t size, size_t align)
 				break;
 			}
 		}
-#endif
 		if (!pool_base) {
 			printf("xhci: cannot allocate DMA pool (heap too small, need >= %u KB aligned 64KB)\n",
 			       XHCI_POOL_MIN / 1024);

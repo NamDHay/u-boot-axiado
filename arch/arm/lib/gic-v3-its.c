@@ -89,17 +89,17 @@ int gicv3_cpu_init(void)
 {
     u32 cpu = aarch64_get_coreid();
 	struct gic_v3_its_priv priv;
-    volatile u32 GICD_WAKER = 0x100014 + cpu * GIC_CPU_OFFSET_A53;
+    u32 waker_off = GICR_WAKER + cpu * GIC_CPU_OFFSET_A53;
     u32 val;
 
 	if (gic_v3_its_get_gic_addr(&priv))
 		return -EINVAL;
 
-    val = readl(priv.gicd_base + GICD_WAKER);
+    val = readl(priv.gicr_base + waker_off);
     val &= ~BIT(1);
-    writel(val, priv.gicd_base + GICD_WAKER);
+    writel(val, priv.gicr_base + waker_off);
 
-    while (readl(priv.gicd_base + GICD_WAKER) & BIT(2))
+    while (readl(priv.gicr_base + waker_off) & BIT(2))
         cpu_relax();
     
     /*

@@ -13,6 +13,16 @@
 #include "ax_pwm.h"
 #include "ax_pinmux.h"
 
+#if defined(CONFIG_TARGET_MK)
+#define CONFIG_MAX_PWM  8
+
+static const ulong pwm_base[CONFIG_MAX_PWM] = {
+	AX3000_CSR_BASE_ADRS_PWM0, AX3000_CSR_BASE_ADRS_PWM1,
+	AX3000_CSR_BASE_ADRS_PWM2, AX3000_CSR_BASE_ADRS_PWM3,
+	AX3000_CSR_BASE_ADRS_PWM4, AX3000_CSR_BASE_ADRS_PWM5,
+	AX3000_CSR_BASE_ADRS_PWM6, AX3000_CSR_BASE_ADRS_PWM7,
+};
+#else
 #define CONFIG_MAX_PWM  16
 
 static const ulong pwm_base[CONFIG_MAX_PWM] = {
@@ -25,6 +35,7 @@ static const ulong pwm_base[CONFIG_MAX_PWM] = {
 	AX3000_CSR_BASE_ADRS_PWM_12, AX3000_CSR_BASE_ADRS_PWM_13,
 	AX3000_CSR_BASE_ADRS_PWM_14, AX3000_CSR_BASE_ADRS_PWM_15,
 };
+#endif
 
 /* PWM Register offsets */
 #define AX_PWM_CNTRL     0x0000
@@ -48,10 +59,14 @@ static const ulong pwm_base[CONFIG_MAX_PWM] = {
 
 static int cdns_pwm_set_config(uint channel, uint period_ns,
         uint duty_ns) {
-    char name[5];
-    void __iomem *base = (void __iomem *)pwm_base[channel];
+    char name[8];
+    void __iomem *base;
 
-    sprintf(name, "PWM%d", channel);
+    if (channel >= CONFIG_MAX_PWM)
+        return -EINVAL;
+    base = (void __iomem *)pwm_base[channel];
+
+    snprintf(name, sizeof(name), "PWM%u", channel);
     ax_pinmux_set_state(name);
 
     printf("axiado: Config %s %d/%d\n", name, duty_ns, period_ns);
@@ -74,7 +89,11 @@ static int cdns_pwm_set_config(uint channel, uint period_ns,
 }
 
 static int cdns_pwm_set_enable(uint channel, bool enable) {
-    void __iomem *base = (void __iomem *)pwm_base[channel];
+    void __iomem *base;
+
+    if (channel >= CONFIG_MAX_PWM)
+        return -EINVAL;
+    base = (void __iomem *)pwm_base[channel];
 
 	printf("axiado: PWM: Enabling PWM\n");
     if (enable)

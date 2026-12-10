@@ -26,16 +26,11 @@ config CMD_AX_DIAG_ABORT
 	  The aborted IP is left in whatever state it was in, so the next
 	  test using it should re-initialise it.
 
-config CMD_AX_ADC
-	bool "ax_adc - Axiado ADC diagnostics"
+config CMD_AX_SARADC
+	bool "ax_saradc - Axiado SARADC diagnostics"
 	depends on CMD_AX_DIAG
 	help
-	  This command provides access to ADC board diagnostic tests.
-
-config INNO_ADC
-	bool "Innosilicon SARADC support"
-	help
-	  This config support for Innosilicon SARADC.
+	  This command provides access to SARADC board diagnostic tests.
 
 config CMD_AX_EMMC
 	bool "ax_emmc - Axiado eMMC diagnostics"
@@ -43,21 +38,11 @@ config CMD_AX_EMMC
 	help
 	  This command provides access to eMMC board diagnostic tests.
 
-config ARASAN_SDHCI
-	bool "Arasan SDHCI support"
-	help
-	  This config support for Arasan SDHCI.
-
 config CMD_AX_ETH
 	bool "ax_eth - Axiado Ethernet diagnostics"
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to Ethernet (SGMII/RMII) diagnostic tests.
-
-config AXIADO_HCP_ETH
-	bool "Axiado HCP Ethernet support"
-	help
-	  This config support for the Axiado HCP Ethernet MAC/MDIO (diag HAL).
 
 config CMD_AX_GPIO
 	bool "ax_gpio - Axiado GPIO diagnostics"
@@ -65,21 +50,11 @@ config CMD_AX_GPIO
 	help
 	  This command provides access to GPIO board diagnostic tests.
 
-config CDNS_GPIO
-	bool "Cadence GPIO support"
-	help
-	  This config support for Cadence GPIO.
-
 config CMD_AX_HDMI
 	bool "ax_hdmi - Axiado HDMI diagnostics"
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to HDMI board diagnostic tests.
-
-config INNO_HDMI
-	bool "Innosilicon HDMI support"
-	help
-	  This config support for Innosilicon HDMI.
 
 config CMD_AX_I2C
 	bool "ax_i2c - Axiado I2C diagnostics"
@@ -88,22 +63,12 @@ config CMD_AX_I2C
 	help
 	  This command provides access to I2C board diagnostic tests.
 
-config CDNS_I2C
-	bool "Cadence I2C support"
-	help
-	  This config support for Cadence I2C.
-
 config CMD_AX_I3C
 	bool "ax_i3c - Axiado I3C diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to I3C board diagnostic tests.
-
-config CDNS_I3C
-	bool "Cadence I3C support"
-	help
-	  This config support for Cadence I3C.
 
 config CMD_AX_JTAG
 	bool "ax_jtag - Axiado Host JTAG diagnostics"
@@ -112,22 +77,12 @@ config CMD_AX_JTAG
 	help
 	  This command provides access to Host JTAG board diagnostic tests.
 
-config AXIADO_JTAG
-	bool "Axiado JTAG support"
-	help
-	  This config support for Axiado Host JTAG.
-
 config CMD_AX_LTPI
 	bool "ax_jtag - Axiado LTPI diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to LTPI board diagnostic tests.
-
-config AXIADO_LTPI
-	bool "Axiado LTPI support"
-	help
-	  This config support for Axiado LTPI.
 
 config CMD_AX_MBX
 	bool "ax_mbx - Axiado Hardware Mailbox diagnostics"
@@ -137,14 +92,6 @@ config CMD_AX_MBX
 	help
 	  This command provides access to Hardware Mailbox board diagnostic tests.
 
-config AXIADO_MBOX
-	bool "Axiado SoCs Mailbox support"
-	depends on ARCH_AXIADO
-	depends on CMD_AX_DIAG
-	depends on AXIADO_AX3005
-	help
-	  This config support for Axiado SoCs Mailbox.
-
 config CMD_AX_MEM
 	bool "ax_mem - Axiado MEM diagnostics"
 	depends on ARCH_AXIADO
@@ -152,19 +99,20 @@ config CMD_AX_MEM
 	help
 	  This command provides access to MEM board diagnostic tests.
 
+config CMD_AX_MMU
+	bool "ax_mmu - Axiado System MMU diagnostics"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This command provides access to System MMU (SMMU) board
+	  diagnostic tests.
+
 config CMD_AX_PCIE
 	bool "ax_pcie - Axiado PCIE diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to PCIE board diagnostic tests.
-
-config INNO_PCIE
-	bool "Innosilicon PCIe support"
-	depends on ARCH_AXIADO
-	depends on CMD_AX_DIAG
-	help
-	  This config support for Innosilicon PCIe.
 
 config CMD_AX_NVME
 	bool "ax_nvme - Axiado NVME diagnostics"
@@ -182,22 +130,12 @@ config CMD_AX_E1000
 	help
 	  This command provides access to E1000 board diagnostic tests.
 
-config AXIADO_PINMUX
-	bool "Axiado pinmuxing support"
-	help
-	  This config support for Axiado pinmuxing.
-
 config CMD_AX_PWM
 	bool "ax_pwm - Axiado PWM diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to PWM board diagnostic tests.
-
-config CDNS_PWM
-	bool "Cadence PWM support"
-	help
-	  This config support for Cadence PWM.
 
 config CMD_AX_RTC
 	bool "ax_rtc - Axiado RTC diagnostics"
@@ -206,11 +144,6 @@ config CMD_AX_RTC
 	help
 	  This command provides access to RTC board diagnostic tests.
 
-config CDNS_RTC
-	bool "Cadence RTC support"
-	help
-	  This config support for Cadence RTC.
-
 config CMD_AX_SGPIO
 	bool "ax_sgpio - Axiado SGPIO diagnostics"
 	depends on ARCH_AXIADO
@@ -218,23 +151,12 @@ config CMD_AX_SGPIO
 	help
 	  This command provides access to SGPIO board diagnostic tests.
 
-config AXIADO_SGPIO
-	bool "Axiado SGPIO support"
-	help
-	  This config support for Axiado SGPIO.
-
 config CMD_AX_SPI
 	bool "ax_spi - Axiado SPI diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to SPI board diagnostic tests.
-
-config DWC_SPI
-	bool "Designware Master SPI support"
-	depends on AXIADO_AX3005
-	help
-	  This config support for Designware Master SPI.
 
 config CMD_AX_FLASH
 	bool "ax_flash - Axiado SPI Nor Flash diagnostics"
@@ -264,17 +186,20 @@ config CMD_AX_VSENS
 	help
 	  This command provides access to INA232 board diagnostic tests.
 
+config CMD_AX_MPM
+	bool "ax_mpm - Axiado MPM3695 (I2C/I3C) diagnostics"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This command reads Temperature, input/output voltage and current
+	  from the MPM3695 PMBus power module over I2C or I3C.
+
 config CMD_AX_UART
 	bool "ax_uart - Axiado UART diagnostics"
 	depends on ARCH_AXIADO
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to UART board diagnostic tests.
-
-config CDNS_UART
-	bool "Cadence UART support"
-	help
-	  This config support for Cadence UART.
 
 config CMD_AX_WDT
 	bool "ax_wdt - Axiado WatchDog diagnostics"
@@ -283,28 +208,15 @@ config CMD_AX_WDT
 	help
 	  This command provides access to WDT board diagnostic tests.
 
-config CDNS_WDT
-	bool "Cadence WatchDog support"
-	help
-	  This config support for Cadence WDT.
-
-config AXIADO_WDT
-	bool "Axiado WatchDog support"
-	help
-	  This config support for Axiado WDT.
-
 config CMD_AX_USB
 	bool "ax_usb - Axiado USB diagnostics"
 	depends on CMD_AX_DIAG
 	help
 	  This command provides access to USB board diagnostic tests.
 
-config AXIADO_XHCI
-	bool "Axiado SoCs USB xHCI support"
+config CMD_AX_TSADC
+	bool "ax_tsadc - Axiado TSADC diagnostics"
+	depends on CMD_AX_DIAG
 	help
-	  This config support for Axiado SoCs USB xHCI.
-
-config CRG_XHCI
-	bool "Corigine USB Device support"
-	help
-	  This config support for Corigine USB device.
+	  This command provides access to TSADC (temperature sensor)
+	  board diagnostic tests.

@@ -36,4 +36,7 @@ static inline int ax_mdio_read_id(int bus, int addr, int devad, u16 *id1, u16 *i
     return 0;
 }
 
+static inline int ax_mdio_set_lb(int addr);
+
+#endif /* __MDIO_H */
 #endif /* __AX_MDIO_H */

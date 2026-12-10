@@ -1,0 +1,141 @@
+config INNO_SARADC
+	bool "Innosilicon SARADC support"
+	help
+	  This config support for Innosilicon SARADC.
+
+config ARASAN_SDHCI
+	bool "Arasan SDHCI support"
+	help
+	  This config support for Arasan SDHCI.
+
+config AXIADO_HCP_ETH
+	bool "Axiado HCP Ethernet support"
+	help
+	  This config support for the Axiado HCP Ethernet MAC/MDIO (diag HAL).
+
+config CDNS_GPIO
+	bool "Cadence GPIO support"
+	help
+	  This config support for Cadence GPIO.
+
+config INNO_HDMI
+	bool "Innosilicon HDMI support"
+	help
+	  This config support for Innosilicon HDMI.
+
+config ANX7688
+	bool "Analogix ANX7688 display bridge support"
+	depends on CDNS_I2C || CDNS_I3C
+	depends on CDNS_GPIO
+	help
+	  This config support for the Analogix ANX7688 HDMI to DisplayPort
+	  (USB Type-C) display bridge (HDMI bridge layer). The chip is
+	  controlled over I2C, from an I2C controller or as a legacy I2C
+	  device on an I3C controller, and its POWER_EN, RESET_N and
+	  HDMI_HPD pins go to GPIOs.
+
+config CDNS_I2C
+	bool "Cadence I2C support"
+	help
+	  This config support for Cadence I2C.
+
+config CDNS_I3C
+	bool "Cadence I3C support"
+	help
+	  This config support for Cadence I3C.
+
+config AXIADO_JTAG
+	bool "Axiado JTAG support"
+	help
+	  This config support for Axiado Host JTAG.
+
+config AXIADO_LTPI
+	bool "Axiado LTPI support"
+	help
+	  This config support for Axiado LTPI.
+
+config AXIADO_MBOX
+	bool "Axiado SoCs Mailbox support"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	depends on AXIADO_AX3005
+	help
+	  This config support for Axiado SoCs Mailbox.
+
+config AXIADO_MMU
+	bool "Axiado SoCs System MMU support"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This config support for the System MMU of Axiado SoCs (Arm SMMUv2,
+	  MMU-500): stream match, context banks and stage 1 translation.
+
+config RAMBUS_PCIE
+	bool "RAMBUS PCIe support"
+	depends on ARCH_AXIADO
+	depends on CMD_AX_DIAG
+	help
+	  This config support for RAMBUS PCIe.
+
+config AXIADO_PINMUX
+	bool "Axiado pinmuxing support"
+	help
+	  This config support for Axiado pinmuxing.
+
+config CDNS_PWM
+	bool "Cadence PWM support"
+	help
+	  This config support for Cadence PWM.
+
+config CDNS_RTC
+	bool "Cadence RTC support"
+	help
+	  This config support for Cadence RTC.
+
+config AXIADO_SGPIO
+	bool "Axiado SGPIO support"
+	help
+	  This config support for Axiado SGPIO.
+
+config DWC_SPI
+	bool "Designware Master SPI support"
+	depends on AXIADO_AX3005
+	help
+	  This config support for Designware Master SPI.
+
+config DB_SPI
+	bool "Digital-Block Master SPI support"
+	depends on AXIADO_AX3000
+	help
+	  This config support for Digital-Block Master SPI.
+
+config CDNS_UART
+	bool "Cadence UART support"
+	help
+	  This config support for Cadence UART.
+
+config CDNS_WDT
+	bool "Cadence WatchDog support"
+	help
+	  This config support for Cadence WDT.
+
+config AXIADO_WDT
+	bool "Axiado WatchDog support"
+	help
+	  This config support for Axiado WDT.
+
+config AXIADO_XHCI
+	bool "Axiado SoCs USB xHCI support"
+	help
+	  This config support for Axiado SoCs USB xHCI.
+
+config CRG_XHCI
+	bool "Corigine USB Device support"
+	help
+	  This config support for Corigine USB device.
+
+
+config INNO_TSADC
+	bool "Innosilicon TSADC support"
+	help
+	  This config support for Innosilicon TSADC.

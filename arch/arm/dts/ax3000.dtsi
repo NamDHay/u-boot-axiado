@@ -7,7 +7,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 
-/memreserve/ 0x3c0013a0 0x00000008;
+/* /memreserve/ 0x3c0013a0 0x00000008; */
 
 / {
 	aliases {
@@ -22,29 +22,14 @@
 			compatible = "arm,cortex-a53";
 			device_type = "cpu";
 			reg = <0x0 0x0>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x3c0013a0>;
-		};
-		cpu1: cpu@1 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x1>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x3c0013a0>;
-		};		
-		cpu2: cpu@2 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x2>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x3c0013a0>;
-		};
-		cpu3: cpu@3 {
-			compatible = "arm,cortex-a53";
-			device_type = "cpu";
-			reg = <0x0 0x3>;
-			enable-method = "spin-table";
-			cpu-release-addr = <0x0 0x3c0013a0>;
+			/* enable-method = "spin-table"; */
+			/* cpu-release-addr = <0x0 0x3c0013a0>; */
+            d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <256>;
 		};
 	};
 
@@ -97,13 +82,6 @@
 			reg = <0x00 0x80300000 0x00 0x10000>,
 				  <0x00 0x80380000 0x00 0x80000>;
 			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH>;
-
-			msi-controller@80340000 {
-				compatible = "arm,gic-v3-its";
-				msi-controller;
-				reg = <0x00 0x80380000 0x00 0x10000>;
-				status = "disabled";
-			};
 		};
 
 		uart3: serial@80520800 {
@@ -114,25 +92,6 @@
 			clock-names = "uart_clk", "pclk";
 			clocks = <&refclk &refclk>;
 			u-boot,dm-pre-reloc;
-			status = "disabled";
-		};
-
-		emmc_phy: emmc-phy@80801C00 {
-			compatible = "axiado,ax3000-emmc-phy";
-			reg = <0x00 0x80801C00 0x00 0x100>;
-			#phy-cells = <0>;
-		};
-
-		sdhci0: mmc0@86000000 {
-			compatible = "axiado,ax3000-sdhci";
-			reg = <0x0 0x86000000 0x00 0x1000>;
-			clock-names = "clk_xin", "clk_ahb";
-			clocks = <&clk_xin &clk_ahb>;
-			interrupt-parent = <&gic500>;
-			interrupts = <GIC_SPI 123 IRQ_TYPE_LEVEL_HIGH>;
-			bus-width = <8>;
-			phys = <&emmc_phy>;
-			phy-names = "phy_arasan";
 			status = "disabled";
 		};
 	};

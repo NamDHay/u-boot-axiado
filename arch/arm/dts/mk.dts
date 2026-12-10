@@ -8,23 +8,23 @@
 #include "mk.dtsi"
 
 / {
-	model = "Axiado mK NamDHay Version";
-	compatible = "axiado,mk-scm1100", "axiado,mk";
+	/* AX3005, U-Boot runs from the 1 MiB A35 OCM at 0x80200000 */
+	model = "Axiado AX1105 mk (OCM)";
+	compatible = "axiado,ax1100-scm1105", "axiado,ax1100";
     interrupt-parent = <&gic500>;
 	#address-cells = <2>;
 	#size-cells = <2>;
 
 	chosen {
-		stdout-path = "uartdbg:115200";
+		stdout-path = "serial3:115200";
 	};
 
 	memory@80200000 {
 		device_type = "memory";
-		reg = <0x00 0x80200000 0x00 0x00100000>;
+		reg = <0x00 0x80200000 0x00 0x200000>;
 	};
 };
 
 &uartdbg {
 	status = "okay";
 };
-

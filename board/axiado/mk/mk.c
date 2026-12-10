@@ -9,7 +9,6 @@
 #include <asm/global_data.h>
 #include <asm/armv8/mmu.h>
 #include <asm/io.h>
-#include <asm/spin_table.h>
 #include <asm/system.h>
 #include <fdt_support.h>
 #include <asm/cache.h>
@@ -20,49 +19,39 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
+#define MK_DEVICE_ATTRS	(PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | \
+			 PTE_BLOCK_NON_SHARE | PTE_BLOCK_PXN | PTE_BLOCK_UXN)
+#define MK_NORMAL_ATTRS	(PTE_BLOCK_MEMTYPE(MT_NORMAL) | PTE_BLOCK_INNER_SHARE)
+
+/*
+ * mK address map (doc/mK_Base_addr.md), no DDR: the OCM, where this U-Boot
+ * runs, is the only Normal memory. Everything else below 4 GiB is peripherals
+ * (CLKRST at 0x80000000, GIC 0x80600000, slow peripherals 0x81000000...). Above
+ * 4 GiB there are only the four OSPI XIP windows.
+ */
 static struct mm_region axiado_mk_mem_map[] = {
-	{ .virt = 0x80200000UL,
-	  .phys = 0x80200000UL,
-	  .size = SZ_1M,
-	  .attrs = PTE_BLOCK_MEMTYPE(MT_NORMAL) | PTE_BLOCK_INNER_SHARE },
-	{ 
-	  .virt = 0x80300000UL,
-	  .phys = 0x80300000UL,
-	  .size = SZ_2M + SZ_1M, 	
-      .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
-	{ 
-	  .virt = 0x80400000UL,
-	  .phys = 0x80400000UL,
-	  .size = SZ_512M, 	
-      .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
-	{
+	{ /* Peripherals below the OCM */
+	  .virt = 0x00000000UL,
+	  .phys = 0x00000000UL,
+	  .size = MK_OCM_BASE,
+	  .attrs = MK_DEVICE_ATTRS },
+	{ /* A53 OCM: U-Boot text/data/bss/heap/stack + diag record */
+	  .virt = MK_OCM_BASE,
+	  .phys = MK_OCM_BASE,
+	  .size = MK_OCM_SIZE,
+	  .attrs = MK_NORMAL_ATTRS },
+	{ /* Peripherals above the OCM, up to 4 GiB */
+	  .virt = MK_OCM_BASE + MK_OCM_SIZE,
+	  .phys = MK_OCM_BASE + MK_OCM_SIZE,
+	  .size = 0x100000000UL - (MK_OCM_BASE + MK_OCM_SIZE),
+	  .attrs = MK_DEVICE_ATTRS },
+	{ /* 0x8_0000_0000 to 0x27_FFFF_FFFF: OSPI_0/OSPI_2/OSPI_DEC_0/OSPI_DEC_1 XIP, 32 GiB each */
 	  .virt = 0x800000000UL,
 	  .phys = 0x800000000UL,
-	  .size = SZ_4G, 
-	  .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
+	  .size = 0x2000000000UL,
+	  .attrs = MK_DEVICE_ATTRS },
 	{
-	  .virt = 0x1000000000UL,
-	  .phys = 0x1000000000UL,
-	  .size = SZ_4G, 
-	  .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
-	{
-	  .virt = 0x1800000000UL,
-	  .phys = 0x1800000000UL,
-	  .size = SZ_4G, 
-	  .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
-	{
-	  .virt = 0x2000000000UL,
-	  .phys = 0x2000000000UL,
-	  .size = SZ_4G, 
-	  .attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE |
-		   PTE_BLOCK_PXN | PTE_BLOCK_UXN },
-    {
-        0,
+		0,
 	}
 };
 
@@ -80,6 +69,7 @@ struct mm_region *mem_map = axiado_mk_mem_map;
 int misc_init_r(void)
 {
 	int ret = 0;
+	/* ret = run_command("setmac", 0); */
 	return ret;
 }
 #endif
@@ -94,28 +84,21 @@ int board_fit_config_name_match(const char *name)
 }
 
 /*
- * ft_board_setup - restore cpu-release-addr after relocation
- *
- * arch_fixup_fdt() / spin_table_update_dt() overwrites cpu-release-addr
- * with U-Boot's relocated address.  Restore the pre-relocation physical
- * address so secondary cores spin on the correct location.
+ * U-Boot's RAM is the OCM (minus the reserved top). Its size is fixed, so
+ * don't probe it with get_ram_size(): that writes to the memory that
+ * U-Boot is running from.
  */
-int ft_board_setup(void *blob, struct bd_info *bd)
-{
-	return 0;
-}
-
 int dram_init(void)
 {
-	gd->ram_size = get_ram_size((void *)CFG_SYS_SDRAM_BASE,
-				    CFG_SYS_SDRAM_SIZE);
+	gd->ram_size = CFG_SYS_SDRAM_SIZE;
 	return 0;
 }
 
+/* No DDR on mk: the one bank is the OCM, including the reserved top. */
 int dram_init_banksize(void)
 {
-	gd->bd->bi_dram[0].start = CFG_SYS_SDRAM_BASE;
-	gd->bd->bi_dram[0].size = CFG_SYS_SDRAM_SIZE;
+	gd->bd->bi_dram[0].start = MK_OCM_BASE;
+	gd->bd->bi_dram[0].size = MK_OCM_SIZE;
 	return 0;
 }
 
@@ -124,11 +107,6 @@ int dram_init_banksize(void)
  *
  * CNTFRQ_EL0 is already set by arch/arm/cpu/armv8/start.S using
  * CONFIG_COUNTER_FREQUENCY from the defconfig.
- *
- * SYS_TIMER_CTRL (0x48016000) is the AX3005 system timer control
- * register — writing SYS_TIMER_ENABLE starts the counter that feeds
- * the ARM generic timer.  A proper DM timer driver should replace
- * this once the SoC timer binding is defined.
  */
 int timer_init(void)
 {
@@ -163,9 +141,7 @@ int ls_gic_rd_tables_init(void)
 
 int board_init(void)
 {
-#ifdef CONFIG_GIC_V3_ITS
     ls_gic_rd_tables_init();
-#endif
     enable_interrupts();
     return 0;
 }
@@ -176,6 +152,7 @@ void reset_cpu(void)
 
 void enable_caches(void)
 {
+    printf("Cache: Enable\n");
     icache_enable();
     dcache_enable();
 }

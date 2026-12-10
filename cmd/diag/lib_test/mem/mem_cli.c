@@ -17,6 +17,7 @@
  */
 
 #include <command.h>
+#include <cpu_func.h>
 #include <dm.h>
 #include <console.h>
 #include <linux/errno.h>
@@ -57,6 +58,18 @@ struct ddrtest_ctx {
 };
 
 static u32 ddrtest_errors;
+
+/*
+ * The test runs through the cache, so it leaves the region dirty. A DMA
+ * master writing there next (a PCIe endpoint BAR maps into DDR) would have
+ * its data overwritten when those lines are evicted, so clean+invalidate
+ * the region before handing it back.
+ */
+static void ddrtest_flush(const struct ddrtest_ctx *ctx)
+{
+	flush_dcache_range(ALIGN_DOWN(ctx->start, ARCH_DMA_MINALIGN),
+			   ALIGN(ctx->end + 1, ARCH_DMA_MINALIGN));
+}
 
 /* ------------------------------------------------------------- */
 /* Helpers                                                       */
@@ -856,6 +869,7 @@ static int do_ax_memtest(struct cmd_tbl *cmdtp,
 			printf("Errors    : %u\n", ctx.errors);
 			printf("====================================================\n");
 
+			ddrtest_flush(&ctx);
 			return CMD_RET_FAILURE;
 		}
 
@@ -871,6 +885,7 @@ static int do_ax_memtest(struct cmd_tbl *cmdtp,
 	printf("Errors     : %u\n", ctx.errors);
 	printf("====================================================\n");
 
+	ddrtest_flush(&ctx);
 	return CMD_RET_SUCCESS;
 }
 

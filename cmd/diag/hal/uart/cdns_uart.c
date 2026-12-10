@@ -72,7 +72,18 @@ struct cdns_uart {
     int irq;
 };
 
-#ifdef CONFIG_TARGET_SCM3005
+#if defined(CONFIG_TARGET_MK)
+/* IRQ numbers of the mK UARTs are not in the address map: .irq is unused */
+#define CONFIG_MAX_UART 6
+static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_1 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART0 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART1 },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP1_UART_DEC },
+    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP0_UART_DEC },
+};
+#elif defined(CONFIG_TARGET_SCM3005)
 #define CONFIG_MAX_UART 9
 static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0, .irq = 144 },
@@ -85,7 +96,7 @@ static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_7, .irq = 243 },
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_8, .irq = 244 },
 };
-#elif CONFIG_TARGET_SCM3000
+#elif defined(CONFIG_TARGET_SCM3000)
 #define CONFIG_MAX_UART 4
 static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
     { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0, .irq = 144 },

@@ -207,6 +207,8 @@ struct ax_nvme_dev {
     u64 nsze;               /* namespace size in blocks */
     u32 lba_shift;          /* log2(block size) */
 
+    void *dma;              /* heap block: queues, identify buf, PRP list */
+
     struct ax_nvme_queue adminq;
     struct ax_nvme_queue ioq;
 };
@@ -219,6 +221,9 @@ int ax_nvme_probe(struct ax_nvme_dev *ndev,
                   u8 bus,
                   u8 dev,
                   u8 func);
+
+/* Release the DMA memory allocated by ax_nvme_probe(). */
+void ax_nvme_remove(struct ax_nvme_dev *ndev);
 
 int ax_nvme_identify_controller(struct ax_nvme_dev *ndev,
                                 void *buf,

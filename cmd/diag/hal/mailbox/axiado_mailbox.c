@@ -20,9 +20,6 @@
 #define TX_REG_STRIDE 0x40
 #define RX_REG_STRIDE 0x30
 
-#define AX_MBOX_READ_ADDRESS    (AX3000_MEM_BASE_ADRS_DDR_LO + 0x20000000)
-#define AX_MBOX_WRITE_ADDRESS   (AX3000_MEM_BASE_ADRS_DDR_LO + 0x10000000)
-
 struct ax_mbx_priv {
 	void __iomem *mbox;
 	void __iomem *csr;
@@ -84,6 +81,21 @@ static struct axiado_mbox mbox_dev = {
 
 static struct axiado_channel_data *ch_data;
 
+/* ch_data only exists between request() and free() */
+static int axiado_mbox_check_chan(uint chan)
+{
+    if (!ch_data) {
+        printf("mailbox: not initialised (run init first)\n");
+        return -ENODEV;
+    }
+    if (chan >= mbox_dev.num_chans) {
+        printf("mailbox: invalid channel %u (0..%u)\n", chan,
+                mbox_dev.num_chans - 1);
+        return -EINVAL;
+    }
+    return 0;
+}
+
 static void axiado_rx_thread(void *arg)
 {
     struct axiado_channel_data *priv = arg;
@@ -122,11 +134,26 @@ static int axiado_mailbox_request(void)
             mb->num_chans,
             mb->msg_size);
 
-    ch_data = (struct axiado_channel_data *)
-        malloc(mb->num_chans * sizeof(*ch_data));
+    if (ch_data) {
+        printf("%s: already requested\n", __func__);
+        return -EBUSY;
+    }
 
+    ch_data = calloc(mb->num_chans, sizeof(*ch_data));
     if (!ch_data)
         return -ENOMEM;
+
+    /* One msg_size RX buffer per channel, filled by axiado_rx_thread() */
+    for (i = 0; i < mb->num_chans; i++) {
+        ch_data[i].rx_buffer = calloc(1, mb->msg_size);
+        if (!ch_data[i].rx_buffer) {
+            while (i--)
+                free(ch_data[i].rx_buffer);
+            free(ch_data);
+            ch_data = NULL;
+            return -ENOMEM;
+        }
+    }
 
     for (i = 0; i < mb->num_chans; i++) {
         ch_data[i].tx.mbox = mb->tx_base + (i * CHAN_STRIDE);
@@ -144,10 +171,6 @@ static int axiado_mailbox_request(void)
         ch_data[i].chan_state = 0;
         ch_data[i].chan_msg_size = mb->msg_size;
         snprintf(ch_data[i].name, sizeof(ch_data[i].name), "chan-%d", i);
-
-        ch_data[i].rx_buffer =
-            (void *)((uintptr_t)AX_MBOX_WRITE_ADDRESS +
-                    i * mb->msg_size);
     }
 
     return 0;
@@ -155,12 +178,32 @@ static int axiado_mailbox_request(void)
 
 static int axiado_mailbox_free(void)
 {
+    struct axiado_mbox *mb = &mbox_dev;
+    unsigned int i;
+
+    if (!ch_data)
+        return 0;
+
+    /* Stop the RX handlers before their buffers go away */
+    for (i = 0; i < mb->num_chans; i++) {
+        irq_free_handler(IRQ_VEC(ch_data[i].irq, IRQ_TRIGGER_LEVEL));
+        free(ch_data[i].rx_buffer);
+    }
+
+    free(ch_data);
+    ch_data = NULL;
+
     return 0;
 }
 
 static int axiado_mailbox_startup(uint chan)
 {
     struct axiado_channel_data *priv = ch_data;
+    int ret = axiado_mbox_check_chan(chan);
+
+    if (ret)
+        return ret;
+
     printf("Startup called for channel %s\n", priv[chan].name);
     priv[chan].chan_state = 0;
     writel(BIT(5), priv[chan].tx.csr);
@@ -171,6 +214,11 @@ static int axiado_mailbox_startup(uint chan)
 static int axiado_mailbox_shutdown(uint chan)
 {
     struct axiado_channel_data *priv = ch_data;
+    int ret = axiado_mbox_check_chan(chan);
+
+    if (ret)
+        return ret;
+
     printf("Shutdown called for channel %s\n", priv[chan].name);
     priv[chan].chan_state = 0;
     writel(BIT(5), priv[chan].tx.csr);
@@ -188,6 +236,10 @@ static int axiado_mailbox_send(uint chan, const void *data)
     u32 actual_len;
     u32 actual_words;
     u32 max_words = mb->msg_size / sizeof(u32);
+    int ret = axiado_mbox_check_chan(chan);
+
+    if (ret)
+        return ret;
 
     printf("Sending on %s\n", priv[chan].name);
 
@@ -222,6 +274,10 @@ static int axiado_mailbox_send(uint chan, const void *data)
 static int axiado_mailbox_recv(uint chan, void *data, ulong timeout_ms)
 {
     struct axiado_channel_data *priv = ch_data;
+    int ret = axiado_mbox_check_chan(chan);
+
+    if (ret)
+        return ret;
 
     printf("Receiving on %s\n", priv[chan].name);
 

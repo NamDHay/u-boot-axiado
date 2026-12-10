@@ -8,8 +8,7 @@
 #include "ax3000.dtsi"
 
 / {
-	/* model = "Axiado AX3000 SCM3000"; */
-	model = "Axiado AX3000 NamDHay Version";
+	model = "Axiado AX3000 SCM3000";
 	compatible = "axiado,ax3000-scm3000", "axiado,ax3000";
     interrupt-parent = <&gic500>;
 	#address-cells = <2>;

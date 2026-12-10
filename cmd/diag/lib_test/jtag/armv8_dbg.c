@@ -3,7 +3,7 @@
  * (C) Copyright 2026
  * Nguyen Nam Huy hnnguyen@axiado.com
  *
- * ARMv8 external debug over the Host JTAG DAP (shared by r52.c, a53.c).
+ * ARMv8 external debug over the Host JTAG DAP (shared by r52.c, a53.c, a35.c).
  * Ported from the bare-metal __r52_* helpers in ~/jtag/jtag_cmd.c and
  * extended with the AArch64 path for the A53.
  *
@@ -448,6 +448,7 @@ int armv8_probe(const struct armv8_core *c)
 	printf("%s MIDR     0x%08x (impl 0x%02x part 0x%03x r%up%u)%s\n", c->name,
 	       midr, midr >> 24, (midr >> 4) & 0xFFF, (midr >> 20) & 0xF, midr & 0xF,
 	       ((midr >> 4) & 0xFFF) == 0xD03 ? " Cortex-A53" :
+	       ((midr >> 4) & 0xFFF) == 0xD04 ? " Cortex-A35" :
 	       ((midr >> 4) & 0xFFF) == 0xD13 ? " Cortex-R52" : "");
 	printf("%s DEVARCH  0x%08x\n", c->name, arch);
 	printf("%s EDSCR    0x%08x (%s)\n", c->name, edscr, edscr_status_name(edscr));

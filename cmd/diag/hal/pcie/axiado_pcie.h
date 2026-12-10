@@ -24,11 +24,11 @@
 
 #ifdef CONFIG_AXIADO_AX3005
 #define IS_LANE_REVERSAL_EN 1
-#elif CONFIG_AXIADO_AX3000
+#elif defined(CONFIG_AXIADO_AX3000)
 #define IS_LANE_REVERSAL_EN 0
 #endif
 
-#ifdef CONFIG_AXIADO_AX3000
+#if defined(CONFIG_AXIADO_AX3000)
 #define IS_PCIE_DEV_BAD 1
 #endif
 
@@ -49,9 +49,23 @@
 #define PCIE_STORAGE_CLASS_CODE         0x01800000 /* PCIe Class Code for Storage Mode */
 #define PCIE_TRUSTEDS_CLASS_CODE        0x0B800000 /* PCIe Class Code for Trusted Services Mode */
 
+#define P_HDR_CREDITS_V 0x15
+#define P_DATA_CREDITS_V 0x140
+#define NP_HDR_CREDITS_V 0x77
+#define NP_DATA_CREDITS_V 0x77
+#define CPL_HDR_CREDITS_V 0x1
+#define CPL_DATA_CREDITS_V 0x8
+#define P_SCALE_V 0x0
+#define NP_SCALE_V 0x0
+#define DATA_SCALE_V 0x0
+
 #define AX_PCIE_ECAM_BUS(bus)    ((u32)(bus) << 20)
 #define AX_PCIE_ECAM_DEV(dev)    ((u32)(dev) << 15)
 #define AX_PCIE_ECAM_FUNC(func)  ((u32)(func) << 12)
+
+
+#define REG_PCIE_VC_CRED_31_0_ADRS_OFFSET (0x0000 + 0x0090)
+#define REG_PCIE_VC_CRED_63_32_ADRS_OFFSET (0x0000 + 0x0094)
 
 /* REG_PCIE_X1_PCIE_PCI_IDS_63_32_ADRS_OFFSET / REG_PCIE_X2_PCIE_PCI_IDS_63_32_ADRS_OFFSET*/
 #define PCIE_PCI_IDS_63_32_CLASS_CODE_SET(dst, val) BIT_SET_VAL(31, 8, dst, val)
@@ -65,7 +79,6 @@
 /* ---- Root-port bring-up timing / windows (added) ---- */
 #define PCIE_PERST_ASSERT_MS        100   /* Tperst: hold PERST# asserted   */
 #define PCIE_POST_LINK_DELAY_MS     100   /* spec: wait 100ms after link up */
-#define PCIE_EP_READY_TIMEOUT_MS    5000  /* CRS / slow SSDs                */
 #define AXIADO_PCIE_ECAM_SIZE       0x10000000ULL /* 256 buses * 1 MiB      */
 
 #define AXI_FUNC_ADDR 0x000003a0
@@ -146,6 +159,7 @@
 #define PCIE_BAR_01_OFFSET		0xE4
 #define PCIE_BAR_23_OFFSET		0xEC
 #define PCIE_BAR_45_OFFSET		0xF4
+#define PCIE_WINROM_OFFSET      0xFC
 
 #define REG_PCIE_SRIOV_31_0_ADRS_OFFSET (0x0000 + 0x0120)
 #define REG_PCIE_SRIOV_63_32_ADRS_OFFSET (0x0000 + 0x0124)
@@ -161,7 +175,7 @@
 #ifdef CONFIG_AXIADO_AX3005
 #define REG_PCIE_X1_RESET_CTRL_ADRS_OFFSET 0x15c
 #define REG_PCIE_X2_RESET_CTRL_ADRS_OFFSET 0x1cc
-#elif CONFIG_AXIADO_AX3000
+#elif defined(CONFIG_AXIADO_AX3000)
 #define REG_PCIE_X1_RESET_CTRL_ADRS_OFFSET 0x09C
 #define REG_PCIE_X2_RESET_CTRL_ADRS_OFFSET 0x0FC
 #endif
@@ -264,6 +278,8 @@
 #define REG_PCIE_X2_IATU_PF1_BAR0_CONFIG_ADRS_OFFSET 0x404
 #define REG_PCIE_X2_IATU_PF1_BAR0_BASE_ADRS_OFFSET 0x408
 #define REG_PCIE_X2_IATU_PF1_VF_BAR0_BASE_ADRS_OFFSET 0x410
+#define REG_PCIE_X2_IATU_PF1_VF_BAR0_CONFIG_ADRS_OFFSET 0x40c
+#define REG_PCIE_X2_IATU_PF0_VF_BAR1_CONFIG_ADRS_OFFSET 0x3bc
 #define EXT_PCIE_X2_IATU_PF_CONFIG_ENABLE_SET(dst, val) BIT_SET_VAL(0, 0, dst, val)
 #define EXT_PCIE_X2_IATU_PF_CONFIG_BASE_ADDR_SIZE_SET(dst, val) BIT_SET_VAL(5, 1, dst, val)
 
@@ -595,7 +611,7 @@
 #define PCIE_WINROM_IO_32_BIT_ADDR_SUP_SET(dst, val) BIT_SET_VAL(1, 1, dst, val)
 #define PCIE_WINROM_PREF_MEM_IMPL_SET(dst, val) BIT_SET_VAL(2, 2, dst, val)
 #define PCIE_WINROM_PREF_MEM_64_BIT_SUP_SET(dst, val) BIT_SET_VAL(3, 3, dst, val)
-#define PCIE_WINROM_EXP_ROM_SIZE_MASK_SET(dst, val) BIT_SET_VAL(31, 11, dst, val)
+#define PCIE_WINROM_EXP_ROM_SIZE_MASK_SET(dst, val) ((uint32_t)dst & ~0xFFFFF800) | (((uint32_t)val & 0xFFFFF800))
 
 /* REG_PCIE_X1_PCIE_SRIOV_31_0_ADRS_OFFSET /
  * REG_PCIE_X2_PCIE_SRIOV_31_0_ADRS_OFFSET */

@@ -983,11 +983,17 @@ static int do_ax_usb_dev(struct cmd_tbl *cmdtp, int flag, int argc,
 
 U_BOOT_CMD(ax_usb_dev, 5, 0, do_ax_usb_dev,
 	   "AX3000 bare-metal USB device controller test",
-	   "init [base [hs|ss|fs]]  - reset controller, allocate rings, init EP0\n"
+	   "init [base [ss|hs|fs]]\n"
+	   "    - reset controller, allocate rings, init EP0\n"
+	   "      base  = controller MMIO base, hex (default CONFIG_AX_USB_DEV_BASE)\n"
+	   "      speed = maximum speed to advertise (default ss)\n"
 	   "ax_usb_dev start <addr> <size> [seconds]\n"
-	   "                           - export RAM <addr>,<size> (hex) as a USB mass\n"
-	   "                             storage disk and poll until Ctrl-C (or\n"
-	   "                             timeout), then stop\n"
-	   "ax_usb_dev stop            - detach and reset the controller\n"
-	   "ax_usb_dev status          - controller / enumeration / disk traffic status"
+	   "    - export RAM <addr>,<size> (hex) as a USB mass-storage disk and\n"
+	   "      poll until Ctrl-C or timeout, then stop\n"
+	   "ax_usb_dev stop\n"
+	   "    - detach and reset the controller\n"
+	   "ax_usb_dev status\n"
+	   "    - controller / enumeration / disk traffic status\n"
+	   "\n"
+	   "Example: ax_usb_dev init 0x41000000 hs; ax_usb_dev start 0xa0000000 0x1000000"
 );

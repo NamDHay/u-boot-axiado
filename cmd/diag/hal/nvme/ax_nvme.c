@@ -24,22 +24,19 @@
 #include "ax_nvme.h"
 
 /*
- * DMA memory shared with the NVMe controller.
- *
- * Everything here is a *PCIe bus address* as seen by the SSD; the SSD DMAs
- * to it directly.  Bus address == CPU address is assumed (check the dma-ranges
- * of the Linux DTS if they differ).  Make sure nothing else (U-Boot heap,
- * stack, relocated code) lives in this range.
+ * DMA memory shared with the NVMe controller: one page-aligned block taken
+ * from the U-Boot heap by ax_nvme_probe() and released by ax_nvme_remove().
+ * The SSD uses the CPU address as PCIe bus address (identity mapping).
  */
-#ifndef NVME_DMA_BASE
-#define NVME_DMA_BASE            (AX3000_MEM_BASE_ADRS_DDR_LO + 0x40000000UL)   
-#endif
-#define NVME_ADMIN_SQ_ADDR       (NVME_DMA_BASE + 0x0000)
-#define NVME_ADMIN_CQ_ADDR       (NVME_DMA_BASE + 0x1000)
-#define NVME_IDENTIFY_BUF_ADDR   (NVME_DMA_BASE + 0x2000)
-#define NVME_PRP_LIST_ADDR       (NVME_DMA_BASE + 0x3000)
-#define NVME_IO_SQ_ADDR          (NVME_DMA_BASE + 0x4000)
-#define NVME_IO_CQ_ADDR          (NVME_DMA_BASE + 0x5000)
+#define NVME_ADMIN_SQ_OFF        0x0000
+#define NVME_ADMIN_CQ_OFF        0x1000
+#define NVME_IDENTIFY_BUF_OFF    0x2000
+#define NVME_PRP_LIST_OFF        0x3000
+#define NVME_IO_SQ_OFF           0x4000
+#define NVME_IO_CQ_OFF           0x5000
+#define NVME_DMA_SIZE            0x6000
+
+#define NVME_DMA_ADDR(n, off)    ((u64)(ulong)((u8 *)(n)->dma + (off)))
 
 #ifdef AX_NVME_DEBUG
 #define ax_nvme_dbg(fmt, ...)    printf(fmt, ##__VA_ARGS__)
@@ -117,8 +114,8 @@ static void ax_nvme_msi_handler(void *arg)
     struct ax_nvme_dev *ndev = arg;
 
     ndev->msi_pending = true;
-    /* printf("%s - Receive MSI%d: \n\taddr = 0x%llx, \n\tdata = 0x%x\n", */ 
-    /*         __func__, ndev->msi.vector, ndev->msi.address, ndev->msi.data); */
+    printf("%s - Receive MSI%d: \n\taddr = 0x%llx, \n\tdata = 0x%x\n", 
+            __func__, ndev->msi.vector, ndev->msi.address, ndev->msi.data);
 }
 
 static int ax_nvme_enable_msi(struct ax_nvme_dev *ndev)
@@ -480,7 +477,8 @@ static int ax_nvme_configure_admin_queue(struct ax_nvme_dev *ndev)
     ndev->ctrl_config |= NVME_CC_IOCQES;
 
     ax_nvme_init_queue(q, NVME_ADMIN_QID, ndev->q_depth,
-            NVME_ADMIN_SQ_ADDR, NVME_ADMIN_CQ_ADDR);
+            NVME_DMA_ADDR(ndev, NVME_ADMIN_SQ_OFF),
+            NVME_DMA_ADDR(ndev, NVME_ADMIN_CQ_OFF));
 
     aqa = NVME_AQA_ASQS(q->q_depth);
     aqa |= NVME_AQA_ACQS(q->q_depth);
@@ -677,16 +675,17 @@ int ax_nvme_identify_namespace(struct ax_nvme_dev *ndev, u32 nsid,
 
 static int ax_nvme_identify(struct ax_nvme_dev *ndev)
 {
-    u8 *id = (u8 *)(ulong)NVME_IDENTIFY_BUF_ADDR;
+    u8 *id = (u8 *)ndev->dma + NVME_IDENTIFY_BUF_OFF;
+    u64 id_dma = NVME_DMA_ADDR(ndev, NVME_IDENTIFY_BUF_OFF);
     u32 lbaf;
     u64 nsze;
     u8 mdts;
     int ret;
 
-    printf("Identify buffer = 0x%llx\n", (u64)NVME_IDENTIFY_BUF_ADDR);
+    printf("Identify buffer = 0x%llx\n", id_dma);
 
     /* ---- controller ---- */
-    ret = ax_nvme_identify_controller(ndev, id, NVME_IDENTIFY_BUF_ADDR);
+    ret = ax_nvme_identify_controller(ndev, id, id_dma);
     if (ret) {
         printf("Identify Controller failed: %d\n", ret);
         return ret;
@@ -711,7 +710,7 @@ static int ax_nvme_identify(struct ax_nvme_dev *ndev)
     /* ---- namespace 1 ---- */
     ndev->nsid = 1;
     ret = ax_nvme_identify_namespace(ndev, ndev->nsid, id,
-            NVME_IDENTIFY_BUF_ADDR);
+            id_dma);
     if (ret) {
         printf("Identify Namespace %u failed: %d\n", ndev->nsid, ret);
         return ret;
@@ -766,7 +765,8 @@ static int ax_nvme_create_io_queues(struct ax_nvme_dev *ndev)
     if (depth < 2)
         return -EINVAL;
 
-    ax_nvme_init_queue(q, NVME_IO_QID, depth, NVME_IO_SQ_ADDR, NVME_IO_CQ_ADDR);
+    ax_nvme_init_queue(q, NVME_IO_QID, depth, NVME_DMA_ADDR(ndev, NVME_IO_SQ_OFF),
+            NVME_DMA_ADDR(ndev, NVME_IO_CQ_OFF));
 
     /* Create I/O Completion Queue (polled: no IEN) */
     memset(&cmd, 0, sizeof(cmd));
@@ -841,7 +841,7 @@ static int ax_nvme_rw(struct ax_nvme_dev *ndev, u8 opcode, u32 nsid, u64 lba,
                 prp2 = next;
             } else {
                 /* more than 2 pages: PRP2 points at a list of page addresses */
-                __le64 *list = (__le64 *)(ulong)NVME_PRP_LIST_ADDR;
+                __le64 *list = (__le64 *)((u8 *)ndev->dma + NVME_PRP_LIST_OFF);
                 u32 entries = DIV_ROUND_UP(len - first, ndev->page_size);
                 u32 i;
 
@@ -849,7 +849,7 @@ static int ax_nvme_rw(struct ax_nvme_dev *ndev, u8 opcode, u32 nsid, u64 lba,
                     list[i] = cpu_to_le64(next + (u64)i * ndev->page_size);
 
                 ax_nvme_cache_flush(list, entries * sizeof(*list));
-                prp2 = NVME_PRP_LIST_ADDR;
+                prp2 = NVME_DMA_ADDR(ndev, NVME_PRP_LIST_OFF);
             }
         }
 
@@ -900,15 +900,13 @@ int ax_nvme_write(struct ax_nvme_dev *ndev, u32 nsid, u64 lba, u32 blocks,
  * Probe
  * ------------------------------------------------------------------------ */
 
-int ax_nvme_probe(struct ax_nvme_dev *ndev,
+static int ax_nvme_probe_hw(struct ax_nvme_dev *ndev,
         u8 pcie_port, u8 bus, u8 dev, u8 func)
 {
     u32 class_rev;
     u32 csts;
     u32 max_q_entries;
     int ret;
-
-    memset(ndev, 0, sizeof(*ndev));
 
     ndev->pcie_port = pcie_port;
     ndev->bus = bus;
@@ -1018,4 +1016,36 @@ int ax_nvme_probe(struct ax_nvme_dev *ndev,
     printf("NVMe controller ready\n");
 
     return 0;
+}
+
+int ax_nvme_probe(struct ax_nvme_dev *ndev,
+        u8 pcie_port, u8 bus, u8 dev, u8 func)
+{
+    int ret;
+
+    /* ndev must be zero-initialised (or previously probed) by the caller */
+    ax_nvme_remove(ndev);
+    memset(ndev, 0, sizeof(*ndev));
+
+    ndev->dma = memalign(4096, NVME_DMA_SIZE);
+    if (!ndev->dma) {
+        printf("NVMe: cannot allocate %u bytes DMA memory\n", NVME_DMA_SIZE);
+        return -ENOMEM;
+    }
+    memset(ndev->dma, 0, NVME_DMA_SIZE);
+    ax_nvme_cache_flush(ndev->dma, NVME_DMA_SIZE);
+
+    ret = ax_nvme_probe_hw(ndev, pcie_port, bus, dev, func);
+    if (ret)
+        ax_nvme_remove(ndev);
+
+    return ret;
+}
+
+void ax_nvme_remove(struct ax_nvme_dev *ndev)
+{
+    if (ndev && ndev->dma) {
+        free(ndev->dma);
+        ndev->dma = NULL;
+    }
 }

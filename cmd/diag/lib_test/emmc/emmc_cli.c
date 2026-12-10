@@ -8,6 +8,9 @@
 #include <command.h>
 #include <linux/errno.h>
 #include <linux/delay.h>
+#include <malloc.h>
+#include <asm/cache.h>
+#include <linux/kernel.h>
 
 #include "ax_diag.h"
 #include "ax_emmc.h"
@@ -16,6 +19,8 @@
 #define AX_MMC_WRITE_ADDR	AX3000_MEM_BASE_ADRS_DDR_LO + 0x20000000
 
 #define AX_MMC_BLOCK_SIZE	512
+/* memtest buffer size in blocks (x2 buffers from the malloc heap) */
+#define AX_MMC_MEMTEST_CHUNK_BLKS	16
 
 #define AX_MMC_PATTERN_1	0xAAAAAAAA
 #define AX_MMC_PATTERN_2	0x55555555
@@ -212,17 +217,24 @@ static int do_ax_mmc_erase(struct cmd_tbl *cmdtp, int flag,
     return CMD_RET_SUCCESS;
 }
 
+/*
+ * Write/read/compare test. The buffers come from the malloc heap
+ * (cache-line aligned for SDMA/ADMA) and are freed before returning; the
+ * range is tested AX_MMC_MEMTEST_CHUNK_BLKS blocks at a time so the heap
+ * usage does not depend on block_count.
+ */
 static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
         int argc, char *const argv[])
 {
     u32 start;
     u32 blkcnt;
     u32 block_size;
-    u32 total_words;
-    u32 i;
+    u32 done, n, words, i;
+    size_t buf_size;
     u32 *write_buf;
     u32 *read_buf;
-    int ret;
+    int ret = CMD_RET_FAILURE;
+    int err;
 
     if (argc != 3)
         return CMD_RET_USAGE;
@@ -237,43 +249,68 @@ static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
     if (!block_size)
         block_size = AX_MMC_BLOCK_SIZE;
 
-    total_words = (blkcnt * block_size) / sizeof(u32);
+    buf_size = (size_t)AX_MMC_MEMTEST_CHUNK_BLKS * block_size;
+    write_buf = memalign(ARCH_DMA_MINALIGN, buf_size);
+    read_buf = memalign(ARCH_DMA_MINALIGN, buf_size);
+    if (!write_buf || !read_buf) {
+        printf("Memtest: out of memory (2 x %zu bytes)\n", buf_size);
+        goto out;
+    }
 
-    write_buf = (void __iomem *)AX_MMC_WRITE_ADDR;
-    read_buf = (void __iomem *)AX_MMC_READ_ADDR;
+    /* The controller is set up for 32-bit (S)DMA addresses */
+    if (upper_32_bits((uintptr_t)write_buf + buf_size) ||
+        upper_32_bits((uintptr_t)read_buf + buf_size)) {
+        printf("Memtest: heap buffer above 4 GiB, not DMA-able\n");
+        goto out;
+    }
 
     printf("eMMC memtest: start=%u, blocks=%u\n",
             start, blkcnt);
 
     printf("Write pattern 0x%08x\n", AX_MMC_PATTERN_1);
 
-    for (i = 0; i < total_words; i++)
+    for (i = 0; i < buf_size / sizeof(u32); i++)
         write_buf[i] = AX_MMC_PATTERN_1;
 
-    ret = ax_emmc_write(start, blkcnt, write_buf);
-    if (ret) {
-        printf("Memtest write failed: %d\n", ret);
-        return CMD_RET_FAILURE;
-    }
+    for (done = 0; done < blkcnt; done += n) {
+        n = min_t(u32, blkcnt - done, AX_MMC_MEMTEST_CHUNK_BLKS);
+        words = n * block_size / sizeof(u32);
 
-    ret = ax_emmc_read(start, blkcnt, read_buf);
-    if (ret) {
-        printf("Memtest read failed: %d\n", ret);
-        return CMD_RET_FAILURE;
-    }
+        err = ax_emmc_write(start + done, n, write_buf);
+        if (err) {
+            printf("Memtest write failed at block %u: %d\n",
+                    start + done, err);
+            goto out;
+        }
 
-    for (i = 0; i < total_words; i++) {
-        if (read_buf[i] != AX_MMC_PATTERN_1) {
-            printf("Memtest failed at word %u\n", i);
-            printf("Expected: 0x%08x\n", AX_MMC_PATTERN_1);
-            printf("Actual:   0x%08x\n", read_buf[i]);
-            return CMD_RET_FAILURE;
+        memset(read_buf, 0, n * block_size);
+        err = ax_emmc_read(start + done, n, read_buf);
+        if (err) {
+            printf("Memtest read failed at block %u: %d\n",
+                    start + done, err);
+            goto out;
+        }
+
+        for (i = 0; i < words; i++) {
+            if (read_buf[i] != AX_MMC_PATTERN_1) {
+                u32 wpb = block_size / sizeof(u32);
+
+                printf("Memtest failed at block %u word %u\n",
+                        start + done + i / wpb, i % wpb);
+                printf("Expected: 0x%08x\n", AX_MMC_PATTERN_1);
+                printf("Actual:   0x%08x\n", read_buf[i]);
+                goto out;
+            }
         }
     }
 
     printf("eMMC memtest passed\n");
+    ret = CMD_RET_SUCCESS;
 
-    return CMD_RET_SUCCESS;
+out:
+    free(read_buf);
+    free(write_buf);
+    return ret;
 }
 
 static int do_ax_mmc_info(struct cmd_tbl *cmdtp, int flag,

@@ -12,8 +12,6 @@
 #include "ax_diag.h"
 #include "ax_ltpi.h"
 
-#define AX_LTPI_READ_ADDRESS    (AX3000_MEM_BASE_ADRS_DDR_LO + 0x20000000)
-#define AX_LTPI_WRITE_ADDRESS   (AX3000_MEM_BASE_ADRS_DDR_LO + 0x10000000)
 #define AX_LTPI_TIMEOUT_MS      5000
 #define AX_LTPI_LINK_MAX_RETRY  50
 

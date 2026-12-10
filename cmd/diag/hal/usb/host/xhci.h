@@ -21,15 +21,6 @@
 #define XHCI_CTRL_TIMEOUT_MS	3000
 #define XHCI_XFER_TIMEOUT_MS	10000
 
-/*
- * Fixed DMA pool in DDR (xHCI rings, contexts, bounce buffer live here).
- * Must be 64KB aligned, AX_XHCI_DMA_POOL_SIZE bytes (default 512KB) long, and not
- * overlap any buffer used with "ax_usb read/write" nor U-Boot itself.
- */
-#ifndef AX_XHCI_DMA_POOL_BASE
-#define AX_XHCI_DMA_POOL_BASE	(AX3000_MEM_BASE_ADRS_DDR_LO + 0x40000000UL)
-#endif
-
 /* DMA alignment: at least 64 (xHCI) and at least the cache line */
 #define XALIGN	(ARCH_DMA_MINALIGN > 64 ? ARCH_DMA_MINALIGN : 64)
 
@@ -117,9 +108,8 @@ static inline void xhci_inval(void *p, size_t len)
 /*
  * All DMA memory comes from one pool that is reset on every xhci_init(), so
  * stop/init cycles do not leak. By default the pool is one 64KB-aligned heap
- * block allocated once; define AX_XHCI_DMA_POOL_BASE (physical address of RAM the
- * controller can reach) to use a fixed region instead. AX_XHCI_DMA_POOL_SIZE
- * overrides the default 512KB.
+ * block allocated once from the heap. AX_XHCI_DMA_POOL_SIZE overrides the
+ * default 512KB.
  */
 void *xhci_pool_alloc(size_t size, size_t align);
 void  xhci_pool_reset(void);
