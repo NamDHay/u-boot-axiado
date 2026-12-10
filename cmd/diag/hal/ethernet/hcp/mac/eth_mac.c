@@ -1,101 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0+
 #include "eth_mac.h"
 #include "../eth_common_api/eth_common_api.h"
-#include <dm.h>
-#include <asm/io.h>
-#include <stdio.h>
-#include <linux/types.h>
 #include <linux/delay.h>
+#include <linux/string.h>
+
+static inline u32 eth_mac_base(u8 mac_idx)
+{
+	return XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+}
+
+static inline u32 eth_shim_base(int mac_idx)
+{
+	return AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET);
+}
+
 static inline void REG_WRITE32_DUMP_x3(u32 base_addr, u32 reg_offset,
 			       u32 value)
 {
-	// REG_WRITE32(value, base_addr + reg_offset);
-	// REG_WRITE32(value, base_addr + reg_offset);
 	writel(value, base_addr + reg_offset);
-}
-
-void sgmii_phy_dump(u8 mac_idx) {
-	printf("\n\n\n");
-	printf("SGMII PHY DUMP\n");
-    u32 SGMII_BASE = sgmii_phy_base(mac_idx);
-
-    REG_READ32_DUMP(SGMII_BASE, 0x2c);  
-    REG_READ32_DUMP(SGMII_BASE, 0x42c);
-    // program_phy0_no_bandgap_rcomp_calib_sim
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x22 << 2))); //offset:1488
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x0a << 2))); //offset:1428
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x0b << 2))); //offset:142c
-                                                                   
-    // program_rc_phy_fast_detect
-    REG_READ32_DUMP(SGMII_BASE, ((0x01 << 10) + (0xc3 << 2))); //offset:070c
-    REG_READ32_DUMP(SGMII_BASE, ((0x01 << 10) + (0xc4 << 2))); //offset:0710
-                                                                   
-    // program_phy0_pll_fast_lock
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x6f << 2))); //offset:15bc
-                                                                   
-    // program_phy_0_no_offset_calib
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xc9 << 2))); //offset:0b24
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xca << 2))); //offset:0b28
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xa2 << 2))); //offset:0a88
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xa4 << 2))); //offset:0a90
-    REG_READ32_DUMP(SGMII_BASE, ((0x01 << 10) + (0x0a << 2))); //offset:0428
-                                                               
-    // program_phy_0_fast_RxEq
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x6f << 2))); //offset:15bc
-   
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xe3 << 2))); //offset:0b8c
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xdb << 2))); //offset:0b6c
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xdc << 2))); //offset:0b70
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xdd << 2))); //offset:0b74
-    REG_READ32_DUMP(SGMII_BASE, ((0x01 << 10) + (0x99 << 2))); //offset:0664
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x50 << 2))); //offset:1540
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x51 << 2))); //offset:1544
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x52 << 2))); //offset:1548
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x53 << 2))); //offset:154c
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x54 << 2))); //offset:1550
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x55 << 2))); //offset:1554
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x56 << 2))); //offset:1558
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x57 << 2))); //offset:155c
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x58 << 2))); //offset:1560
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x59 << 2))); //offset:1564
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x5a << 2))); //offset:1568
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x5b << 2))); //offset:156c
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x5c << 2))); //offset:1570
-    REG_READ32_DUMP(SGMII_BASE, ((0x05 << 10) + (0x5d << 2))); //offset:1574
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xcb << 2))); //offset:0b2c
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xce << 2))); //offset:0b38
-    REG_READ32_DUMP(SGMII_BASE, ((0x02 << 10) + (0xcf << 2))); //offset:0b3c
- 
-    REG_READ32_DUMP(SGMII_BASE,((0x04 << 10) + (0x24 << 2))); //configure pll0 postdiv offset:1090
-    REG_READ32_DUMP(SGMII_BASE,((0x03 << 10) + (0x75 << 2)));          //offset:0dd4
-    REG_READ32_DUMP(SGMII_BASE,((0x05 << 10) + (0x24 << 2)));          //offset:1490
-                                                                                       
-    REG_READ32_DUMP(SGMII_BASE,((0x6 << 10) + (0x55 << 2)));           //offset:1954
-    REG_READ32_DUMP(SGMII_BASE,((0x6 << 10) + (0x56 << 2)));           //offset:1958
-    REG_READ32_DUMP(SGMII_BASE,((0x6 << 10) + (0x57 << 2)));           //offset:195c
-                                                                                       
-    // enable GTX_CLK and RX_CLK clock stop capability, on GMII interface
-    REG_READ32_DUMP(SGMII_BASE,((0x6 << 10) + (0x00 << 2)));           //offset:1800
- 
-    REG_READ32_DUMP(SGMII_BASE, 0x0ddc);
-    REG_READ32_DUMP(SGMII_BASE, 0x0800);
-    REG_READ32_DUMP(SGMII_BASE, 0x0400);
-    REG_READ32_DUMP(SGMII_BASE, 0x0404);
-    REG_READ32_DUMP(SGMII_BASE, 0x0408);
-    REG_READ32_DUMP(SGMII_BASE, 0x0bd0);
-    REG_READ32_DUMP(SGMII_BASE, 0x0de0);
-    REG_READ32_DUMP(SGMII_BASE, 0x0de4);
-    REG_READ32_DUMP(SGMII_BASE, 0x0de8);
 }
 
 void sgmii_fast_sim(u8 mac_idx)
 {
     u32 SGMII_BASE = sgmii_phy_base(mac_idx);
  
-    // REG_WRITE32_DUMP_x3(SGMII_BASE,((0x04 << 10) + (0x24 << 2)), 0xc8810321); // fracpll fbdiv
-    // REG_WRITE32_DUMP_x3(SGMII_BASE,((0x04 << 10) + (0x25 << 2)), 0x10322040); // fracpll fbdiv
-    // REG_WRITE32_DUMP_x3(SGMII_BASE,((0x04 << 10) + (0x06 << 2)), 0x000001b0); // fracpll dacpd=dsmpd=1
-    // REG_WRITE32_DUMP_x3(SGMII_BASE,((0x04 << 10) + (0x07 << 2)), 0x1c000000); // fracpll frac
    
     // program_phy0_no_bandgap_rcomp_calib_sim
     REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x05 << 10) + (0x22 << 2)), 0x04083789); //offset:1488
@@ -141,8 +69,6 @@ void sgmii_fast_sim(u8 mac_idx)
     REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x02 << 10) + (0xcb << 2)), 0xffffffff); //offset:0b2c
     REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x02 << 10) + (0xce << 2)), 0xffffffff); //offset:0b38
     REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x02 << 10) + (0xcf << 2)), 0xffffffff); //offset:0b3c
-    //REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x02 << 10) + (0xd2 << 2)), 0xffffffff); //offset:0b48
-    //REG_WRITE32_DUMP_x3(SGMII_BASE, ((0x02 << 10) + (0xda << 2)), 0x01ff0000); //offset:0b68
 }
 void sgmii_fast_sim_other(u8 mac_idx) {
     u32 SGMII_BASE = sgmii_phy_base(mac_idx);
@@ -177,16 +103,13 @@ void sgmii_innosilicon_pi_config(u8 mac_idx) {
     u32 SGMII_BASE = sgmii_phy_base(mac_idx);
     REG_WRITE32_DUMP_x3(SGMII_BASE, 0x2c, 0x00C10C92);  
     REG_WRITE32_DUMP_x3(SGMII_BASE, 0x42c, 0x00000011);
-
-    // REG_WRITE32_DUMP_x3(SGMII_BASE, 0x2c, 0x00810C92);  
-    // REG_WRITE32_DUMP_x3(SGMII_BASE, 0x42c, 0x00000013);
 }
  
 int sgmii_link_try(u8 mac_idx) 
 {
 	int status = 1;
 	u32 rval;
-    u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+    u32 mac_base = eth_mac_base(mac_idx);
     printf("Retry \n");
     printf("SGMII Reset \n");
     writel(0x10, AXILS_HCP_BASE + gmii_port_ctrl_offset(mac_idx));
@@ -311,11 +234,8 @@ void xgmii_fast_sim(void)
 		reg_val = readl(RXAUI_BASE + 0x2c77);
 		mdelay(50);
 		timeout--;
-		if (timeout == 0) {
-			printf(
-				"Time out Wait for PMA stability - address 16'h2c77[1]\n");
+		if (timeout == 0)
 			break;
-		}
 	}
 	reg_val = 0;
 	timeout = 100;
@@ -324,11 +244,8 @@ void xgmii_fast_sim(void)
 		reg_val = readl(RXAUI_BASE + 0x6c77);
 		mdelay(50);
 		timeout--;
-		if (timeout == 0) {
-			printf(
-				"Time out Wait for PMA stability - address 16'h6c77[1]\n");
+		if (timeout == 0)
 			break;
-		}
 	}
 
 	// Configure PCS registers
@@ -349,18 +266,14 @@ void xgmii_fast_sim(void)
 		reg_val = readl(RXAUI_BASE + 0x8084);
 		mdelay(50);
 		timeout--;
-		if (timeout == 0) {
-			printf("Time out Wait for RLU (bit[2])\n");
+		if (timeout == 0)
 			break;
-		}
 	}
 }
 /* Reset the SGMII block of the port (port control bit 4) */
 void mac_reset_sgmii(u8 mac_idx)
 {
 	u32 gmii_port_ctrl;
-	int reg_val, auto_neg_mon,sgmii_reset_val,sgmii_reset;
-	volatile u32 read_data,read_data_3;
 	gmii_port_ctrl =
 		readl(AXILS_HCP_BASE + gmii_port_ctrl_offset(mac_idx));
 	gmii_port_ctrl |= (1 << 4); //Set bit 4 (SGMII Reset)
@@ -375,7 +288,7 @@ void mac_reset_sgmii(u8 mac_idx)
 /* MAC 1G operation */
 int mac_reset_1g(u8 mac_idx)
 {
-	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+	u32 mac_base = eth_mac_base(mac_idx);
 	u32 regval;
 
 	writel(MAC_CC_NULL, mac_base + R_COMMAND_CONFIG);
@@ -401,7 +314,7 @@ int mac_reset_1g(u8 mac_idx)
 
 void mac_init_1g(u8 mac_idx)
 {
-	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+	u32 mac_base = eth_mac_base(mac_idx);
 
 	/* MAC address 00:11:22:33:44:55 (XG_R_MAC_0/1_VAL) */
 	writel(XG_R_MAC_0_VAL, mac_base + R_MAC_0);
@@ -439,10 +352,6 @@ void mac_init_1g(u8 mac_idx)
 	/*Set interface mode to GMII mode*/
 	writel(MAC_1G_R_IF_MODE_VAL, mac_base + R_IF_MODE);
 
-	/* HW specific config, now done in hcp_mac_init() */
-	// sgmii_fast_sim(mac_idx);
-	// sgmii_fast_sim_other(mac_idx);
-	// sgmii_innosilicon_adjust(mac_idx);
 		
 	u32 cmd_cfg = readl(mac_base + R_COMMAND_CONFIG);
 	printf("1G MAC-%d Configured (Cmd: 0x%08x)\n", mac_idx, cmd_cfg);
@@ -454,7 +363,7 @@ void mac_init_1g(u8 mac_idx)
  */
 void mac_cfg_jabber_packet(u8 mac_idx)
 {
-	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+	u32 mac_base = eth_mac_base(mac_idx);
 
 	writel(MAC_CC_NULL | MAC_CC_TX_ENA | MAC_CC_RX_ENA |
 		    MAC_CC_PROMIS_EN | MAC_CC_TX_PAD_EN, mac_base + R_COMMAND_CONFIG);
@@ -522,6 +431,98 @@ void enable_internal_near_end_lb(u8 mac_idx)
 	reg_val |= (1 << 1); //RX_NEAR_LPBK_EN
 	writel(reg_val, sgmii_base + 0x0010);
 }
+void sgmii_set_an(u8 mac_idx, bool on)
+{
+	u64 sgmii_base = sgmii_phy_base(mac_idx);
+	u32 reg_val;
+
+	reg_val = readl(sgmii_base + 0x1c00);
+	if (on)
+		reg_val |= (1 << 12);
+	else
+		reg_val &= ~(1 << 12);
+	writel(reg_val, sgmii_base + 0x1c00);
+}
+
+void eth_eip_enable_near_end_lb(u8 mac_idx)
+{
+	u64 sgmii_base = sgmii_phy_base(mac_idx);
+	u32 reg_val;
+
+	enable_internal_near_end_lb(mac_idx);
+
+	reg_val = readl(sgmii_base + 0x0020);
+	reg_val |= (1 << 17); //NEAR_LPBK_EN
+	writel(reg_val, sgmii_base + 0x0020);
+}
+
+void eth_sgmii_reset(u8 mac_idx)
+{
+	writel(0x00000000, AXILS_HCP_BASE + (mac_idx * sizeof(u32)));
+}
+
+/**
+ * @brief Configure Command Descriptor for 1G-MAC for ingress pkts.
+ *
+ * @param mac_idx index associated with 1G MAC. Valid values can be 1/2/3/4.
+ */
+void mac_1g_cd_config(u8 mac_idx)
+{
+	u32 cd_tkn_offset = SHIM_CD_TOKEN_CONFIG_BASE_OFFSET + (mac_idx * SHIM_CD_TOKEN_CONFIG_BYTE_CNT);
+	u32 cmd_tkn_word_offset = CMD_TOKEN_WORD_0_OFFSET;
+	u32 base = AXILS_HCP_BASE + cd_tkn_offset + cmd_tkn_word_offset;
+
+	writel(0x00000000, base + 0);
+	writel(0xC8000000, base + 4);
+	writel(0x00000001, base + 0);
+	writel(0x0030A600, base + 4);  // Token SIze updated from 0x20 to 0x30
+	writel(0x00000002, base + 0);
+	writel(0xFFFFFFFC, base + 4);
+	writel(0x00000003, base + 0);
+	writel(0xFFFFFFFF, base + 4);
+	writel(0x00000004, base + 0);
+	writel(0x02000000, base + 4);
+	writel(0x00000005, base + 0);
+	writel(0x00000e00, base + 4);
+	writel(0x00000006, base + 0);
+	writel(0x00000000, base + 4);
+	writel(0x00000007, base + 0);
+	writel(0x00000000, base + 4);
+
+	mdelay(1000);
+}
+
+/* Configure Tdest mask for each enabled MAC */
+void tdest_mask_config(u8 mac_idx)
+{
+	u32 tdest_base_offset;
+
+	printf("Configuring tdest mask\n");
+
+	/*  Configuration for MAC_XGMII */
+	tdest_base_offset = TDEST_MASK_BASE_OFFSET + (mac_idx * TDEST_MASK_BYTE_CNT);
+
+	switch (mac_idx) {
+	case 0:
+		writel(TDEST_MASK_VALUE_XG, AXILS_HCP_BASE + tdest_base_offset);
+		break;
+	case 1:
+		writel(TDEST_MASK_VALUE_1G_0, AXILS_HCP_BASE + tdest_base_offset);
+		break;
+	case 2:
+		writel(TDEST_MASK_VALUE_1G_1, AXILS_HCP_BASE + tdest_base_offset);
+		break;
+	case 3:
+		writel(TDEST_MASK_VALUE_1G_2, AXILS_HCP_BASE + tdest_base_offset);
+		break;
+	case 4:
+		writel(TDEST_MASK_VALUE_1G_3, AXILS_HCP_BASE + tdest_base_offset);
+		break;
+	default:
+		printf("Invalid mac\n");
+	}
+}
+
 void disable_internal_near_end_lb(u8 mac_idx)
 {
 	u64 sgmii_base = sgmii_phy_base(mac_idx);
@@ -560,10 +561,10 @@ static inline int mac_reset_10g(void)
 	} while (timeout > 0);
 
 	if (timeout == 0) {
-		printf("MAC SW_RESET timeout!");
+		printf("MAC SW_RESET timeout!\n");
 		return 0;
 	}
-	printf("MAC Reset done.");
+	printf("MAC Reset done.\n");
 	return 1;
 }
 void mac_init_10g(void)
@@ -590,8 +591,6 @@ void mac_init_10g(void)
 	/* Configure RX / TX FIFO Sections*/
 	writel(XG_MAC_R_RX_FIFO_VAL, mac_base + R_RX_FIFO_SECTIONS);
 	writel(XG_MAC_R_TX_FIFO_VAL, mac_base + R_TX_FIFO_SECTIONS);
-	//writel(MAC_1G_R_RX_FIFO_VAL, mac_base + (R_RX_FIFO_SECTIONS));
-	//writel(MAC_1G_R_TX_FIFO_VAL, mac_base + (R_TX_FIFO_SECTIONS));
 
 	/* Configure the MAC-COMMAND with specific bits */
 	writel((MAC_CC_NULL |
@@ -603,7 +602,7 @@ void mac_init_10g(void)
 	/* Set frame length value */
 	writel(XG_MAC_R_FRM_LENGTH_VAL, mac_base + R_FRM_LENGTH);
 
-	printf("MAC is configured with command bits: 0x%x",
+	printf("MAC is configured with command bits: 0x%x\n",
 		 readl(mac_base + R_COMMAND_CONFIG));
 
 	/*Set interface mode to GMII mode*/
@@ -614,6 +613,21 @@ void mac_init_10g(void)
 
 	printf("Successfully configured MAC 10G.\n");
 }
+void mac_stop_10g(void)
+{
+	u32 mac_base = XGMII_MAC_BASE;
+	u32 regval;
+
+	regval = readl(mac_base + R_COMMAND_CONFIG);
+	regval &= ~(MAC_CC_TX_ENA | MAC_CC_RX_ENA);
+	writel(regval, mac_base + R_COMMAND_CONFIG);
+
+	regval = readl(AXILS_HCP_BASE + XGMII_PORT_CONTROL);
+	regval &= ~BIT(HOST_TX_FIFO_EN);
+	writel(regval, AXILS_HCP_BASE + XGMII_PORT_CONTROL);
+
+	mac_reset_10g();
+}
 /*
  * Enable the near-end loopback (internal loop) on XGMII SerDes lanes 0 and 1
  * (offsets 0x0xxx and 0x4xxx):
@@ -623,8 +637,24 @@ void mac_init_10g(void)
  * This step can be skipped by connecting TXP/N to RXP/N on the pads
  * (external loop).
  */
+static const u32 xgmii_near_lb_regs[] = {
+	0x0010, 0x4010, 0x001c, 0x401c, 0x0044, 0x4044,
+};
+static u32 xgmii_near_lb_saved[ARRAY_SIZE(xgmii_near_lb_regs)];
+static bool xgmii_near_lb_enabled;
+
 void xgmii_enable_near_loopback(void)
 {
+	int i;
+
+	if (xgmii_near_lb_enabled)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(xgmii_near_lb_regs); i++)
+		xgmii_near_lb_saved[i] = readl(RXAUI_BASE +
+					       xgmii_near_lb_regs[i]);
+	xgmii_near_lb_enabled = true;
+
 	writel(0x020000a2, RXAUI_BASE + 0x0010);
 	writel(0x020000a2, RXAUI_BASE + 0x4010);
 
@@ -637,6 +667,19 @@ void xgmii_enable_near_loopback(void)
 
 	writel(0x00026490, RXAUI_BASE + 0x0044);
 	writel(0x00026490, RXAUI_BASE + 0x4044);
+}
+
+void xgmii_disable_near_loopback(void)
+{
+	int i;
+
+	if (!xgmii_near_lb_enabled)
+		return;
+
+	for (i = ARRAY_SIZE(xgmii_near_lb_regs) - 1; i >= 0; i--)
+		writel(xgmii_near_lb_saved[i],
+		       RXAUI_BASE + xgmii_near_lb_regs[i]);
+	xgmii_near_lb_enabled = false;
 }
 
 u8 eth_wait_internal_phy_linkup(u32 mac_idx)
@@ -697,6 +740,30 @@ void eth_setup_gpio_rmii(void){
 
 	mdelay(1000);
 }
+void eth_rmii_pinctrl_config(void)
+{
+	writel(ETH_RMII_IOCTL_VAL,
+	       AX3000_CSR_BASE_ADRS_IOCTL_1 + ETH_RMII_IOCTL_OFFSET);
+}
+void mac_init_rmii(u8 mac_idx)
+{
+	u32 mac_base = eth_mac_base(mac_idx);
+
+	writel(XG_R_MAC_0_VAL, mac_base + R_MAC_0);
+	writel(XG_R_MAC_1_VAL, mac_base + R_MAC_1);
+	writel(0x000001e7, mac_base + R_HASHTABLE_LOAD);
+	writel(0x00000123, mac_base + R_HASHTABLE_LOAD);
+	writel(MAC_1G_R_RX_FIFO_VAL, mac_base + R_RX_FIFO_SECTIONS);
+	writel(MAC_1G_R_TX_FIFO_VAL, mac_base + R_TX_FIFO_SECTIONS);
+	writel(MAC_CC_NULL | MAC_CC_TX_ENA | MAC_CC_RX_ENA |
+	       MAC_CC_PROMIS_EN | MAC_CC_TX_PAD_EN | MAC_CC_SW_RESET,
+	       mac_base + R_COMMAND_CONFIG);
+	writel(MAC_1G_R_FRM_LENGTH_VAL, mac_base + R_FRM_LENGTH);
+	writel(MAC_MII_IF_MODE_VAL, mac_base + R_IF_MODE);
+	mdelay(200);
+	printf("RMII MAC-%d Configured (Cmd: 0x%08x)\n", mac_idx,
+	       readl(mac_base + R_COMMAND_CONFIG));
+}
 /* port control bits written by baremetal: 0x64 (output) / 0x24 (input) */
 #define GMII_PORT_NCSI_MASK		0x64
 #define GMII_PORT_NCSI_RMII_OUT	0x64
@@ -718,8 +785,8 @@ void eth_enable_gmii_ncsi(u8 mac_idx, u8 rmii_mode){
 /* Clear AUTO_NEG_MON before the test; returns 1 if it is cleared */
 int auto_neg_mon_clear_bit(int mac_idx)
 {
-	int  reg_val, auto_neg_mon,sgmii_reset_val,sgmii_reset;
-    volatile u32 read_data,read_data_3;
+	int  reg_val, auto_neg_mon;
+    volatile u32 read_data;
 	reg_val = readl(GE_MON_BASE + sgmii_stride(mac_idx));
 	reg_val |= (1 << AUTO_NEG_MON);
 	writel(reg_val, GE_MON_BASE + sgmii_stride(mac_idx));
@@ -757,7 +824,7 @@ int eth_auto_neg_mon(int mac_idx)
  */
 int ge_mon_clear_bit(int mac_idx)
 {
-    u32  reg_val, ge_mon, sgmii_mon, sync_status_mon,auto_neg,sgmii_reset;
+    u32  reg_val, ge_mon, sgmii_mon, auto_neg,sgmii_reset;
 	volatile u32 read_data,read_data_2,read_data_3 ;
 	reg_val = readl(AXILS_HCP_BASE + IRQ_GE_CSR_BASE + sgmii_stride(mac_idx));
 	reg_val |= (1 << SGMII_MON) ; 
@@ -870,8 +937,8 @@ int eth_ge_mon(int mac_idx)
 int eth_print_broadcast_counters(int mac_idx)
 {
     u32 tx_broadcast, rx_broadcast;
-    tx_broadcast = readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_TX_BROADCAST);
-	rx_broadcast = readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_RX_BROADCAST);
+    tx_broadcast = readl(eth_shim_base(mac_idx) + SHIM_STATS_TX_BROADCAST);
+	rx_broadcast = readl(eth_shim_base(mac_idx) + SHIM_STATS_RX_BROADCAST);
 	printf("Stats for MAC-idx: %d\n", mac_idx);
     printf("EXPECT TX-BROADCAST GOOD FRAME == RX-BROADCAST GOOD FRAME == %x\n", ETH_TEST_DFLT_FRAMES);
     printf("ACTUAL: TX-BROADCAST GOOD FRAME:%x\n", tx_broadcast);
@@ -886,8 +953,8 @@ int eth_print_broadcast_counters(int mac_idx)
 int eth_print_ctrl_frame_counters(int mac_idx)
 {
     u32 tx_mac_ctrl_frame, rx_mac_ctrl_frame;
-    tx_mac_ctrl_frame = readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_MAC_CTRL_FRAME_TX);
-	rx_mac_ctrl_frame = readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_MAC_CTRL_FRAME_RX);
+    tx_mac_ctrl_frame = readl(eth_shim_base(mac_idx) + SHIM_STATS_MAC_CTRL_FRAME_TX);
+	rx_mac_ctrl_frame = readl(eth_shim_base(mac_idx) + SHIM_STATS_MAC_CTRL_FRAME_RX);
 	printf("Stats for MAC-idx: %d\n", mac_idx);
     printf("EXPECT TX MAC CTRL FRAME == RX MAC CTRL FRAME == %x\n", ETH_TEST_DFLT_FRAMES);
     printf("ACTUAL: TX MAC CTRL FRAME:%x\n", tx_mac_ctrl_frame);
@@ -902,7 +969,7 @@ int eth_print_ctrl_frame_counters(int mac_idx)
 int eth_print_drop_event_counters(int mac_idx)
 {
     u32 rx_mac_drop_event;
-	rx_mac_drop_event = readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_RX_DROP_EVENTS);
+	rx_mac_drop_event = readl(eth_shim_base(mac_idx) + SHIM_STATS_RX_DROP_EVENTS);
 	printf("Stats for MAC-idx: %d\n", mac_idx);
     printf("EXPECT: RX-DROP EVENTS > 0\n");
 	printf("ACTUAL: RX-DROP EVENTS: %x\n",rx_mac_drop_event);
@@ -914,7 +981,7 @@ int eth_print_drop_event_counters(int mac_idx)
 }
 u32 eth_read_fragments_counter(int mac_idx)
 {
-	return readl((AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET)) + SHIM_STATS_RX_FRAGMENTS_PKTS);
+	return readl(eth_shim_base(mac_idx) + SHIM_STATS_RX_FRAGMENTS_PKTS);
 }
 
 /* Print and return the raw RX fragments counter (non-zero = pass) */
@@ -928,31 +995,6 @@ u32 eth_print_fragments_counters(int mac_idx)
 	return rx_fragments_pkts;
 }
 
-u32 eth_print_crc_err_counters(int mac_idx)
-{
-	u32 shim_base = AXILS_SHIM_MAC_BASE + (mac_idx * MAC_BASE_OFFSET);
-	u32 rx_total = readl(shim_base + SHIM_STATS_RX_MAC_TOTAL);
-	u32 rx_good = readl(shim_base + SHIM_STATS_RX_MAC_GOOD);
-	u32 crc_error = readl(shim_base + SHIM_STATS_CRCERRORS);
-
-	printf("Stats for MAC-idx: %d\n", mac_idx);
-	printf("RX_MAC(total): %d\n", rx_total);
-	printf("RX_MAC(good): %d\n", rx_good);
-	printf("CRC Error: %d\n", crc_error);
-
-	return crc_error;
-}
-u32 eth_print_lengtherrors_counters(int mac_idx)
-{
-	u32 lgth_error;
-	lgth_error = readl(mac_idx + SHIM_STATS_RX_LNTHERROR);
-
-    printf("Stats for MAC-idx: %d\n", mac_idx);
-    printf("Expect: RX-LNTHERROR >0\n");
-	printf("Actual: RX-LNTHERROR (total):%d\n", lgth_error);
-
-    return lgth_error;
-}
 /*
  * Drain one frame from the host RX FIFO with a long timeout (port of the
  * baremetal ingress_packet_error_check)
@@ -972,14 +1014,12 @@ int ingress_packet_error_check(int mac_idx, unsigned char buf[], int blen)
 	} else {
 		port = mac_idx - 1;
 	}
-	//eth_printf("Ingress...\n");
 	/* wait for data available in the host receive packet interface */
 	do {
 		read_data = readl(AXILS_HCP_BASE + RX_PACKET_FIFO_0);
         mdelay(150);
 	} while (!(read_data & BIT(RX_FIFO_DAV)) && count--);
 	if (count <= 0) {
-		printf("Timeout on rx \n");
 		printf("Timeout on rx \n");
 		return rlen;
 	}
@@ -990,12 +1030,9 @@ int ingress_packet_error_check(int mac_idx, unsigned char buf[], int blen)
 	len = read_data >> RX_FIFO_FRMLEN & 0x0000ffff;
 	mod = (read_data >> RX_FIFO_MOD) & RX_FIFO_DAV;
     
-	//eth_print_info("len: ", len);
-	//eth_print_info("mod: ", mod);
 
 	rlen = len * 4 - ((4 - mod) % 4);
 
-	//eth_print_info("rlen: ", rlen);
 
 	/* packet doesn't fit in the buffer: drop it */
 	if (len * 4 > blen) {

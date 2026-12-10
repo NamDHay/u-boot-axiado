@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 #ifndef __ETH_COMMON_API_H__
 #define __ETH_COMMON_API_H__
-#include <dm.h>
 #include <asm/io.h>
 #include <stdio.h>
 #include <stdint.h>

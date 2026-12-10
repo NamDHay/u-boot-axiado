@@ -4,26 +4,11 @@
  * Nguyen Nam Huy namhuyngn03@gmail.com
  */
 
-#include <clk.h>
 #include <net.h>
-#include <env.h>
-#include <dm.h>
-#include <log.h>
-#include <config.h>
 #include <console.h>
-#include <malloc.h>
-#include <asm/global_data.h>
-#include <malloc.h>
-#include <net.h>
-#include <phy.h>
 #include <time.h>
-#include <miiphy.h>
-#include <eth_phy.h>
-#include <wait_bit.h>
 #include <asm/io.h>
-#include <linux/printk.h>
-#include <linux/err.h>
-#include <hexdump.h>
+#include <asm/global_data.h>
 
 #include "hcp_main.h"
 
@@ -39,6 +24,14 @@ DECLARE_GLOBAL_DATA_PTR;
 #define HCP_RX_TIMEOUT_MS       10
 #define hcp_get_mac_cfg(hcp) \
 	(((struct shim_mem_admin *)((hcp)->shim_priv))->mac_cfg)
+static int hcp_mac_init(unsigned mac_idx, enum ax_eth_speed speed);
+static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info,
+			enum ax_eth_speed speed);
+static int hcp_start_link_up(unsigned mac_idx);
+static int hcp_stop_link_up(unsigned mac_idx);
+static int hcp_recv(unsigned mac_idx, unsigned char *packet, int length);
+static int hcp_send(unsigned char *packet, int length);
+
 struct ax_hcp_ops hcp = {
     .mac_init = hcp_mac_init,
     .phy_init = hcp_phy_init,
@@ -48,27 +41,76 @@ struct ax_hcp_ops hcp = {
     .send = hcp_send
 };
 
-/*
- * PHY config applied by the last hcp_phy_init() on each SGMII port, so that
- * hcp_stop_link_up() can undo exactly the loopback mode that was set up.
- * Indexed by mac_idx (1..GMII_PORT_COUNT); slot 0 (XGMII) is unused.
- */
-static struct ax_phy_info hcp_phy_state[GMII_PORT_COUNT + 1];
-static bool hcp_phy_configured[GMII_PORT_COUNT + 1];
+static enum ax_eth_speed hcp_eth_speed[GMII_PORT_COUNT + 1] = {
+	[0 ... GMII_PORT_COUNT] = AX_ETH_1G,
+};
+static bool hcp_eip_enabled;
+static bool hcp_eip_req[GMII_PORT_COUNT + 1];
+
+void ax_hcp_set_eip(bool on)
+{
+	hcp_eip_enabled = on;
+}
+
+bool ax_hcp_get_eip(void)
+{
+	return hcp_eip_enabled;
+}
+
+void ax_hcp_eip_path(unsigned mac_idx, bool on)
+{
+	if (mac_idx <= GMII_PORT_COUNT)
+		hcp_eip_req[mac_idx] = on;
+}
+
+static void hcp_set_data_path(unsigned mac_idx, bool eip)
+{
+	if (!eip) {
+		eth_set_eipbypass(mac_idx);
+		return;
+	}
+	mac_1g_cd_config(mac_idx);
+	tdest_mask_config(mac_idx);
+	eth_sgmii_reset(mac_idx);
+}
 
 static bool hcp_mac_idx_valid(unsigned mac_idx)
 {
 	return mac_idx >= 1 && mac_idx <= GMII_PORT_COUNT;
 }
 
-static int hcp_mac_init(unsigned mac_idx)
+static int hcp_mac_init(unsigned mac_idx, enum ax_eth_speed speed)
 {
 	int ret = 0;
+	bool eip;
+
+	if (mac_idx > GMII_PORT_COUNT || !ax_speed_get(speed, mac_idx))
+		return -EINVAL;
+	hcp_eth_speed[mac_idx] = speed;
+	eip = hcp_eip_req[mac_idx];
+	hcp_eip_req[mac_idx] = false;
+
+	switch (speed) {
+	case AX_ETH_10G:
+		mac_init_10g();
+		xgmii_fast_sim();
+		hcp_set_data_path(mac_idx, eip);
+		return 0;
+	case AX_ETH_100M:
+		mac_init_rmii(mac_idx);
+		hcp_set_data_path(mac_idx, eip);
+		eth_enable_gmii_ncsi(mac_idx, 1);
+		return 0;
+	case AX_ETH_1G:
+		break;
+	default:
+		return -EINVAL;
+	}
 
 	mac_reset_1g(mac_idx);
 	mac_init_1g(mac_idx);
 	mdelay(200);
-	eth_set_eipbypass(mac_idx);
+	hcp_set_data_path(mac_idx, eip);
 	/* HW specific config for MAC. */
 	sgmii_innosilicon_pi_config(mac_idx);
 	sgmii_fast_sim(mac_idx);
@@ -80,43 +122,43 @@ static int hcp_mac_init(unsigned mac_idx)
 	/* The mac_reset_1g() result is not checked: this always returns 0 */
 	return ret;
 }
-static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info){
-   u8 phyaddr= 0,phy_type = UNKNOWNED_PHY;
-   u16 id1 = 0;
-   u16 id2 = 0 ;
-   int test_result = 1;
-   eth_test_options opt = { test_ops, DIS_EX_PHY_AN_BYBASS,ENA_EX_PHY_MODE };
-   printf("Start Init: Port[%d]\n", mac_idx - 1);
-   //Config MDIO, Using C22
-   mdio_config_c22(mac_idx);
-   //Read ID Phy
-	phyaddr = mdio_find_phy_id(mac_idx, &id1, &id2);
-	if (phy_type == UNKNOWNED_PHY) {
-		if (id1 == 0x1c && id2 == 0xc916) {
-			phy_type = REALTEK_PHY;
-			printf("Realtek phy\n");
-		}
-		else if (id1 == 0x141 && id2 == 0xdd1) {
-			phy_type = MARVELL_PHY;
-			printf("Marvell phy\n");
-		}
-	}
+static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info,
+			enum ax_eth_speed speed)
+{
+	int test_result;
+	eth_test_options opt = { test_ops, DIS_EX_PHY_AN_BYBASS, ENA_EX_PHY_MODE };
 
-	test_result = eth_init_exPhy(mac_idx, phyaddr, opt, phy_type);
+	if (mac_idx > GMII_PORT_COUNT || !ax_speed_get(speed, mac_idx))
+		return -EINVAL;
+	hcp_eth_speed[mac_idx] = speed;
 
-	if (hcp_mac_idx_valid(mac_idx)) {
-		hcp_phy_state[mac_idx].phyaddr = phyaddr;
-		hcp_phy_state[mac_idx].phy_type = phy_type;
-		hcp_phy_state[mac_idx].opt = opt;
-		hcp_phy_configured[mac_idx] = true;
-	}
-
-	if (info) {
-		info->phyaddr = phyaddr;
-		info->phy_type = phy_type;
+	if (info)
 		info->opt = opt;
+
+	switch (speed) {
+	case AX_ETH_10G:
+		return eth_mdio_phy_init(mac_idx, speed, test_ops);
+	case AX_ETH_100M:
+		eth_rmii_pinctrl_config();
+		mdelay(1000);
+		eth_setup_gpio_rmii();
+		mdelay(50);
+		return eth_mdio_phy_init(mac_idx, speed, test_ops);
+	case AX_ETH_1G:
+		printf("Start Init: Port[%d]\n", mac_idx - 1);
+		test_result = eth_mdio_phy_init(mac_idx, speed, test_ops);
+		if (eth_mdio_phy_type(mac_idx) == UNKNOWNED_PHY)
+			return test_result;
+
+		if (eth_mdio_phy_type(mac_idx) == MARVELL_PHY &&
+		    test_ops == EXTERNAL_PHY_LOOPBACK)
+			sgmii_set_an(mac_idx, false);
+		else
+			sgmii_set_an(mac_idx, true);
+		return test_result;
+	default:
+		return -EINVAL;
 	}
-	return test_result;
 }
 /*
  * Wait for the SGMII link (sync + auto-neg complete) of an already
@@ -124,6 +166,12 @@ static int hcp_phy_init(unsigned mac_idx, int test_ops, struct ax_phy_info *info
  */
 static int hcp_start_link_up(unsigned mac_idx)
 {
+	if (mac_idx > GMII_PORT_COUNT)
+		return -EINVAL;
+
+	if (hcp_eth_speed[mac_idx] != AX_ETH_1G)
+		return 0;
+
 	if (!hcp_mac_idx_valid(mac_idx))
 		return -EINVAL;
 
@@ -138,20 +186,26 @@ static int hcp_start_link_up(unsigned mac_idx)
  */
 static int hcp_stop_link_up(unsigned mac_idx)
 {
-	struct ax_phy_info *phy;
 	u32 mac_base, regval;
 
-	if (!hcp_mac_idx_valid(mac_idx))
+	if (mac_idx > GMII_PORT_COUNT)
 		return -EINVAL;
 
-	phy = &hcp_phy_state[mac_idx];
-	if (hcp_phy_configured[mac_idx] && phy->phyaddr != INVALID_MAC_IDX) {
-		if (phy->opt.eth_run_test_ops == EXTERNAL_PHY_RJ45_LOOPBACK)
-			mdio_disable_stub_lb(mac_idx, phy->phyaddr, phy->phy_type);
-		else if (phy->opt.eth_run_test_ops == EXTERNAL_PHY_LOOPBACK)
-			mdio_disable_exphy_lb(mac_idx, phy->phyaddr, phy->phy_type);
+	switch (hcp_eth_speed[mac_idx]) {
+	case AX_ETH_10G:
+		eth_mdio_phy_deinit(mac_idx);
+		xgmii_disable_near_loopback();
+		mac_stop_10g();
+		return 0;
+	case AX_ETH_100M:
+		eth_mdio_phy_deinit(mac_idx);
+		break;
+	default:
+		if (!hcp_mac_idx_valid(mac_idx))
+			return -EINVAL;
+		eth_mdio_phy_deinit(mac_idx);
+		break;
 	}
-	hcp_phy_configured[mac_idx] = false;
 
 	disable_internal_near_end_lb(mac_idx);
 
@@ -163,6 +217,9 @@ static int hcp_stop_link_up(unsigned mac_idx)
 	regval = readl(AXILS_HCP_BASE + gmii_port_ctrl_offset(mac_idx));
 	regval &= ~BIT(HOST_TX_FIFO_EN);
 	writel(regval, AXILS_HCP_BASE + gmii_port_ctrl_offset(mac_idx));
+
+	if (hcp_eth_speed[mac_idx] == AX_ETH_1G)
+		mac_reset_1g(mac_idx);
 
 	return 0;
 }
@@ -265,6 +322,101 @@ static int hcp_send(unsigned char buf[], int len)
 	mod = len % 4;
 	writel(BIT(TX_FIFO_EOP) | mod << TX_FIFO_MOD,
 	       AXILS_HCP_BASE + TX_PACKET_FIFO_1);
-	return pkt_int - ((4 - mod) % 4); 
+	return pkt_int - ((4 - mod) % 4);
 }
 
+static u8 hcp_eth_rxbuf[ETH_TEST_TRAFFIC_MAX_BUFFER] __aligned(4);
+
+static int hcp_eth_mac_idx(struct net_dev *port)
+{
+	int mac_idx;
+
+	if (port->max_speed == AX_ETH_10G)
+		mac_idx = 0;
+	else if (port->port < GMII_PORT_COUNT)
+		mac_idx = port->port + 1;
+	else
+		return -EINVAL;
+
+	if (!ax_speed_get(port->max_speed, mac_idx))
+		return -EINVAL;
+
+	return mac_idx;
+}
+
+static int hcp_eth_start(struct net_dev *port)
+{
+	struct ax_phy_info def = {
+		.opt = { .eth_run_test_ops = EXTERNAL_PHY_COPPER },
+	};
+	struct ax_phy_info *info = port->priv_pdata ? port->priv_pdata : &def;
+	enum ax_eth_speed speed = port->max_speed;
+	int test_ops = info->opt.eth_run_test_ops;
+	int mac_idx = hcp_eth_mac_idx(port);
+	int ret;
+
+	if (mac_idx < 0)
+		return mac_idx;
+
+	if (test_ops != INTERNAL_PHY_LOOPBACK) {
+		ret = hcp_phy_init(mac_idx, test_ops, info, speed);
+		if (ret < 0)
+			return ret;
+		ret = eth_mdio_phy_up(mac_idx);
+		if (ret)
+			return ret;
+	}
+
+	return hcp_mac_init(mac_idx, speed);
+}
+
+static int hcp_eth_send(struct net_dev *port, void *packet, int length)
+{
+	if (hcp_eth_mac_idx(port) < 0)
+		return -EINVAL;
+
+	return hcp_send(packet, length) == length ? 0 : -EIO;
+}
+
+static int hcp_eth_recv(struct net_dev *port, int flags, uchar **packetp)
+{
+	int mac_idx = hcp_eth_mac_idx(port);
+	int len;
+
+	if (mac_idx < 0)
+		return mac_idx;
+
+	len = hcp_recv(mac_idx, hcp_eth_rxbuf, sizeof(hcp_eth_rxbuf));
+	if (len == -2)
+		return -EMSGSIZE;
+	if (len < 0)
+		return -EAGAIN;
+
+	*packetp = hcp_eth_rxbuf;
+	return len;
+}
+
+static int hcp_eth_free_pkt(struct net_dev *port, uchar *packet, int length)
+{
+	return 0;
+}
+
+static void hcp_eth_stop(struct net_dev *port)
+{
+	int mac_idx = hcp_eth_mac_idx(port);
+
+	if (mac_idx < 0)
+		return;
+
+	hcp_stop_link_up(mac_idx);
+	if (port->max_speed == AX_ETH_100M)
+		mac_reset_1g(mac_idx);
+}
+
+struct ax_eth_ops hcp_eth_ops = {
+	.start = hcp_eth_start,
+	.send = hcp_eth_send,
+	.recv = hcp_eth_recv,
+	.free_pkt = hcp_eth_free_pkt,
+	.stop = hcp_eth_stop,
+};

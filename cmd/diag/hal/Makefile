@@ -17,7 +17,12 @@ obj-$(CONFIG_AXIADO_HCP_ETH) 	+= ethernet/hcp/hcp_main.o \
 				   ethernet/hcp/eth_common_api/eth_common_api.o \
 				   ethernet/hcp/mac/eth_mac.o \
 				   ethernet/hcp/mdio/eth_mdio.o \
-				   ethernet/hcp/net/eth_net.o
+				   ethernet/hcp/mdio/eth_phy_table.o \
+				   ethernet/hcp/net/eth_net.o \
+				   ethernet/hcp/eip197/eip197.o \
+				   ethernet/hcp/eip197/eip197_cfg.o \
+				   ethernet/hcp/eip197/eip197_fw.o \
+				   ethernet/hcp/eip197/eip197_sa.o
 
 obj-y						+= mdio/ax_mdio.o
 
@@ -48,6 +53,7 @@ obj-$(CONFIG_AXIADO_MBOX) 	+= mailbox/axiado_mailbox.o
 
 obj-y						+= mmu/ax_mmu.o
 obj-$(CONFIG_AXIADO_MMU) 	+= mmu/axiado_mmu.o
+obj-y 						+= mdio/ax_mdio.o
 
 obj-$(CONFIG_CMD_AX_PCIE) 	+= pcie/ax_pcie.o
 # ax_xhci_pci.o calls the pcie ops, so keep the weak stub when only xHCI is built

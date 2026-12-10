@@ -1,114 +1,158 @@
 // SPDX-License-Identifier: GPL-2.0+
+#include <time.h>
+#include <linux/errno.h>
+#include <linux/string.h>
 #include "eth_mdio.h"
 /* packet generator burst size used by the CRC error test: 1 packet */
 #define ETH_PACKET_CRC_ERROR	0x1
+#define MDIO_WAIT_TIMEOUT_MS	100
 
-/* Clause 22 API */
-void mdio_wait(u8 mac_idx)
+static bool mdio_timeout_reported;
+
+static u32 mdio_base(u8 mac_idx)
 {
-	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+	return XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
+}
+
+static int mdio_wait(u8 mac_idx)
+{
+	u32 mac_base = mdio_base(mac_idx);
 	u32 temp = 0x0001; //MDIO Busy bit 0
+	ulong start = get_timer(0);
 
 	while ((temp & 0x0001) == 0x0001) {
 		temp = readl(mac_base+R_MDIO_CFG_STATUS);
+		if ((temp & 0x0001) && get_timer(start) > MDIO_WAIT_TIMEOUT_MS) {
+			if (!mdio_timeout_reported)
+				printf("MDIO busy timeout (MDIO base 0x%x)\n", mac_base);
+			mdio_timeout_reported = true;
+			return -ETIMEDOUT;
+		}
 	}
-}
-void mdio_clause22_write(u8 mac_idx, u8 phy_addr, u8 reg_addr,
-			 u16 data)
-{
-	// Wait for MDIO controller to be ready
-	mdio_wait(mac_idx);
-	u32 mac_base = XGMII_MAC_BASE+(mac_idx * MAC_CONFIG_BYTE_CNT);
-
-	// Prepare the command (Clause 22 format):
-	// bits [9:5] = PHY address, bits [4:0] = register address
-	// Bit 15 (READ) = 0 for write operation
-	u16 command = ((phy_addr & 0x1F) << 5) | (reg_addr & 0x1F);
-	// Write the command to the COMMAND REG
-	writel(command, mac_base + R_MDIO_COMMAND);
-
-	// The data to be written to the DATA REG and start
-	writel(data, mac_base + R_MDIO_DATA);
-
-	// Wait for the controller to complete the transaction
-	mdio_wait(mac_idx);
-}
-u16 mdio_clause22_read(u8 mac_idx, u8 phy_addr, u8 reg_addr)
-{
-	// Wait for MDIO controller to be ready
-	mdio_wait(mac_idx);
-	u32 mac_base = XGMII_MAC_BASE+(mac_idx * MAC_CONFIG_BYTE_CNT);
-	// Prepare the read command:
-	// Bit 15 = 1 (start read)
-	// bits [9:5] = PHY address, bits [4:0] = register address
-	u16 command = (1 << 15) | // Set read flag (bit 15)
-			   ((phy_addr & 0x1F) << 5) | // PHY address (bits 9:5)
-			   (reg_addr & 0x1F); // Register address (bits 4:0)
-
-	// Issue the read command
-	writel(command, mac_base + R_MDIO_COMMAND);
-
-	// Wait for the read transaction to complete
-	mdio_wait(mac_idx);
-
-	// Read the result
-	return (u16)(readl(mac_base + R_MDIO_DATA) & 0xFFFF);
+	mdio_timeout_reported = false;
+	return 0;
 }
 
-/* Clause 45 API */
-static void mdio_clause45_wait(u32 mac_base)
+enum hcp_mdio_mode {
+	HCP_MDIO_MODE_NONE,
+	HCP_MDIO_MODE_C22,
+	HCP_MDIO_MODE_C45,
+};
+
+static enum hcp_mdio_mode hcp_mdio_mode[GMII_PORT_COUNT + 1];
+
+static bool hcp_mdio_bus_valid(int bus)
 {
-	u32 temp = 0x0001;
-	while ((temp & 0x0001) == 0x0001) {
-		temp = readl(mac_base + R_MDIO_CFG_STATUS);
+	return bus >= 0 && bus <= GMII_PORT_COUNT;
+}
+
+static int hcp_mdio_set_mode(int bus, bool c45)
+{
+	enum hcp_mdio_mode mode = c45 ? HCP_MDIO_MODE_C45 : HCP_MDIO_MODE_C22;
+	u32 base = mdio_base(bus);
+	u32 cfg;
+	int ret;
+
+	if (hcp_mdio_mode[bus] == mode)
+		return 0;
+
+	if (c45) {
+		cfg = readl(base + R_MDIO_CFG_STATUS) | (1 << 6);
+		printf("MDIO bus %d C45 cfg: 0x%x\n", bus, cfg);
+		writel(cfg, base + R_MDIO_CFG_STATUS);
+	} else {
+		writel(0x0b1c, base + R_MDIO_CFG_STATUS);
 	}
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
+	hcp_mdio_mode[bus] = mode;
+	return 0;
 }
-void mdio_clause45_init(u32 mac_base)
-{
-	u32 mdio_cfg = readl(mac_base + R_MDIO_CFG_STATUS);
-	mdio_cfg |= (1 << 6); // select clause 45
-	printf("mdio config :%d\n", mdio_cfg);
 
-	writel(mdio_cfg, mac_base + R_MDIO_CFG_STATUS);
-	mdio_clause45_wait(mac_base);
-}
-static void clause45_addr_phase(u32 mac_base, u32 phyaddr,
-				u32 dev_addr, u32 reg_addr)
+static int hcp_mdio_read(int bus, int addr, int devad, int reg)
 {
-	writel(
-			    (0x0 | (phyaddr << 5) | dev_addr),
-	       mac_base + R_MDIO_COMMAND); // address phase
-	writel(
-			    reg_addr, mac_base + R_MDIO_REGADDR); // mdio register
-	mdio_clause45_wait(mac_base);
+	bool c45 = devad != MDIO_DEVAD_NONE;
+	u32 base;
+	int ret;
+
+	if (!hcp_mdio_bus_valid(bus))
+		return -EINVAL;
+
+	ret = hcp_mdio_set_mode(bus, c45);
+	if (ret)
+		return ret;
+	base = mdio_base(bus);
+
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
+	if (!c45) {
+		writel((1 << 15) | ((addr & 0x1F) << 5) | (reg & 0x1F),
+		       base + R_MDIO_COMMAND);
+		ret = mdio_wait(bus);
+		if (ret)
+			return ret;
+		return readl(base + R_MDIO_DATA) & 0xFFFF;
+	}
+
+	writel((addr << 5) | devad, base + R_MDIO_COMMAND);
+	writel(reg, base + R_MDIO_REGADDR);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
+	writel(0x8000 | (addr << 5) | devad, base + R_MDIO_COMMAND);
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
+	return readl(base + R_MDIO_DATA) & 0xFFFF;
 }
-void mdio_clause45_write(u32 mac_base, u32 phyaddr, u32 dev_addr,
-			 u32 reg_addr, u16 data)
+
+static int hcp_mdio_write(int bus, int addr, int devad, int reg, u16 val)
 {
-	clause45_addr_phase(mac_base, phyaddr, dev_addr, reg_addr);
-	writel(data, mac_base + R_MDIO_DATA);
-	mdio_clause45_wait(mac_base);
+	bool c45 = devad != MDIO_DEVAD_NONE;
+	u32 base;
+	int ret;
+
+	if (!hcp_mdio_bus_valid(bus))
+		return -EINVAL;
+
+	ret = hcp_mdio_set_mode(bus, c45);
+	if (ret)
+		return ret;
+	base = mdio_base(bus);
+
+	ret = mdio_wait(bus);
+	if (ret)
+		return ret;
+	if (!c45) {
+		writel(((addr & 0x1F) << 5) | (reg & 0x1F),
+		       base + R_MDIO_COMMAND);
+	} else {
+		writel((addr << 5) | devad, base + R_MDIO_COMMAND);
+		writel(reg, base + R_MDIO_REGADDR);
+		ret = mdio_wait(bus);
+		if (ret)
+			return ret;
+	}
+	writel(val, base + R_MDIO_DATA);
+	return mdio_wait(bus);
 }
-u32 mdio_clause45_read(u32 mac_base, u32 phyaddr,
-			    u32 dev_addr, u32 reg_addr)
+
+static int hcp_mdio_reset(int bus)
 {
-	clause45_addr_phase(mac_base, phyaddr, dev_addr, reg_addr);
-	writel(
-			    (0x8000 | (phyaddr << 5) |
-			     dev_addr),
-	       mac_base + R_MDIO_COMMAND); // read command phase
-	mdio_clause45_wait(mac_base);
-	return readl(mac_base+R_MDIO_DATA);
+	if (!hcp_mdio_bus_valid(bus))
+		return -EINVAL;
+
+	hcp_mdio_mode[bus] = HCP_MDIO_MODE_NONE;
+	return 0;
 }
-/* Configure the MDIO controller for Clause 22 */
-void mdio_config_c22(u8 mac_idx)
-{
-	u32 mac_base = XGMII_MAC_BASE + (mac_idx * MAC_CONFIG_BYTE_CNT);
-	writel(
-			    0x0b1c, mac_base + R_MDIO_CFG_STATUS); // Configure Clause 22
-	mdio_wait(mac_idx);
-	// mdelay(500);
-}
+
+struct ax_mdio_ops mdio = {
+	.read	= hcp_mdio_read,
+	.write	= hcp_mdio_write,
+	.reset	= hcp_mdio_reset,
+};
 
 /*
  * PHY power down bits:
@@ -129,24 +173,18 @@ void mdio_set_phy_powerup(u8 mac_idx, u8 phy_addr, u8 reg)
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		0); // Reg 0_0: Bit 11: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); // Reg 0_0: Bit 11: 1 Power Down ; 0: Normal Operation
 	regval &= ~(1 << 11); //Bit 11: 0 Power Up
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval); // Power Up
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval); // Power Up
 
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		16); // Reg 16_0: Bit 2: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16); // Reg 16_0: Bit 2: 1 Power Down ; 0: Normal Operation
 	regval &= ~(1 << 2); //Bit 2: 0 Power Up
-	mdio_clause22_write(mac_idx, phy_addr, 16, regval); // Power Up Copper
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16, regval); // Power Up Copper
 
 	mdio_select_page(mac_idx, phy_addr, reg, 1); //select page 1
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		0); // Reg 0_1: Bit 11: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); // Reg 0_1: Bit 11: 1 Power Down ; 0: Normal Operation
 	regval &= ~(1 << 11); //Bit 11: 0 Power Up
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval); // Power Up Fiber/SGMII
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval); // Power Up Fiber/SGMII
 
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
 }
@@ -156,93 +194,22 @@ void mdio_set_phy_powerdown(u8 mac_idx, u8 phy_addr, u8 reg)
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		0); // Reg 0_0: Bit 11: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); // Reg 0_0: Bit 11: 1 Power Down ; 0: Normal Operation
 	regval |= (1 << 11); //Bit 11: 1 Power Down
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval); // Power Down
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval); // Power Down
 
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		16); // Reg 16_0: Bit 2: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16); // Reg 16_0: Bit 2: 1 Power Down ; 0: Normal Operation
 	regval |= (1 << 2); //Bit 2: 1 Power Down
-	mdio_clause22_write(mac_idx, phy_addr, 16, regval); // Power Down Copper
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16, regval); // Power Down Copper
 
 	mdio_select_page(mac_idx, phy_addr, reg, 1); //select page 1
-	regval = mdio_clause22_read(
-		mac_idx, phy_addr,
-		0); // Reg 0_1: Bit 11: 1 Power Down ; 0: Normal Operation
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); // Reg 0_1: Bit 11: 1 Power Down ; 0: Normal Operation
 	regval |= (1 << 11); //Bit 11: 1 Power Down
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval); // Power Down Fiber/SGMII
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval); // Power Down Fiber/SGMII
 
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
 }
 
-
-/*
- * Find the PHY with MDIO C22 and read its ID.
- * Returns the PHY address, or INVALID_MAC_IDX if no PHY is found.
- */
-u8 mdio_find_phy_id(u8 mac_idx, uint16_t *id1, uint16_t *id2)
-{
-    if (id1 == NULL || id2 == NULL) {
-        return INVALID_MAC_IDX;
-	}
-
-	for (u8 phy_addr = 0; phy_addr < 32; phy_addr++) {
-		*id1 = mdio_clause22_read(mac_idx, phy_addr, 2); // Read PHY ID1
-		*id2 = mdio_clause22_read(mac_idx, phy_addr, 3); // Read PHY ID2
-
-		if ((*id1 != 0xFFFF && *id1 != 0x0000) &&
-		    (*id2 != 0xFFFF && *id2 != 0x0000)) {
-			printf("MDIO Found PHY at addr: 0x%x\n", phy_addr);
-			printf("ID1: 0x%x\n", *id1);
-			printf("ID2: 0x%x\n", *id2);
-			return phy_addr;
-		}
-	}
-	return INVALID_MAC_IDX;
-}
-/*
- * Find the PHY with MDIO C45 and read its ID.
- * Returns the PHY address if a PHY is found.
- */
-u8 xgmii_mdio_scan_phy_address(u32 mac_base)
-{
-	uint16_t id1, id2;
-	for (u8 phyaddr = 0; phyaddr < 32; phyaddr++) {
-		// Read ID1 (Device 1, reg 0x02)
-		id1 = mdio_clause45_read(mac_base, phyaddr, 1, 0x02);
-		// Read ID2 (Device 1, reg 0x03)
-		id2 = mdio_clause45_read(mac_base, phyaddr, 1, 0x03);
-
-		if ((id1 != 0xFFFF && id1 != 0x0000) ||
-		    (id2 != 0xFFFF && id2 != 0x0000)) {
-			printf("Found PHY at addr: %d\n", phyaddr);
-			printf("PMA/PMD Device Identifier 1: %d\n", id1);
-			printf("PMA/PMD Device Identifier 2: %d\n", id2);
-
-			id1 = mdio_clause45_read(mac_base, phyaddr, 1, 0x0E);
-			id2 = mdio_clause45_read(mac_base, phyaddr, 1, 0x0F);
-
-			printf("PMA/PMD Package Identifier 1: %d\n", id1);
-			printf("PMA/PMD Package Identifier 2: %d\n", id2);
-
-			id1 = mdio_clause45_read(mac_base, phyaddr, 3, 0x02);
-			id2 = mdio_clause45_read(mac_base, phyaddr, 3, 0x03);
-			printf("PCS Device Identifier 1: %d\n", id1);
-			printf("PCS Device Identifier 2: %d\n", id2);
-
-			id1 = mdio_clause45_read(mac_base, phyaddr, 3, 0x0E);
-			id2 = mdio_clause45_read(mac_base, phyaddr, 3, 0x0F);
-			printf("PCS Package Identifier 1: %d\n", id1);
-			printf("PCS Package Identifier 2: %d\n", id2);
-
-			return phyaddr;
-		}
-	}	
-	return INVALID_MAC_IDX;
-}
 
 /*
  * Setup PHY mode. Reg 18_20[2:0]
@@ -252,24 +219,40 @@ u8 xgmii_mdio_scan_phy_address(u32 mac_base)
  * 011 = RGMII (System mode) to 100BASE-FX
  * 100 = RGMII (System mode) to SGMII (Media mode)
  */
-void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
+int mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
 {
-	u32 regval;
+	ulong start;
+	int ret = 0;
+	int regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 18); //select page 18
-	regval = mdio_clause22_read(mac_idx, phy_addr, 20); //Control Reg
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20); //Control Reg
 	regval &= ~0x7; // Clear MODE[2:0] bits
 	regval |= 0x1; // Set MODE = 001 -> SGMII (System mode) to Copper
-	mdio_clause22_write(mac_idx, phy_addr, 20, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20, regval);
 
 	// mdelay(100);
 
 	//Must be followed by a software reset to take effect.
 	regval = regval | (1 << 15); //Reset
-	mdio_clause22_write(mac_idx, phy_addr, 20, regval);
-	do {
-		regval = mdio_clause22_read(mac_idx, phy_addr, 20);
-	} while ((regval & (1 << 15)) != 0); // Wait until reset done
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20, regval);
+	start = get_timer(0);
+	while (1) {
+		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 20);
+		if (regval < 0) {
+			ret = regval;
+			break;
+		}
+		if (!(regval & (1 << 15)))
+			break;
+		if (get_timer(start) > MDIO_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY mode reset timeout\n");
+			ret = -ETIMEDOUT;
+			break;
+		}
+		mdelay(1);
+	}
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
+	return ret;
 }
 
 /*
@@ -282,45 +265,8 @@ void mdio_setup_phy_mode(u8 mac_idx, u8 phy_addr, u8 reg)
 void mdio_select_page(u8 mac_idx, u8 phy_addr, u8 reg,
 		      u8 page)
 {
-	mdio_clause22_write(mac_idx, phy_addr, reg, page);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, reg, page);
 	// mdelay(100);
-}
-
-/*
- * Default MAC interface speed
- * Reg 21_2: Bit 13: 0, Bit 6: 1 <=> 1000Mbps
- * Also used to set the speed of the MAC interface during MAC side loopback.
- * Both bits must be set and the speed forced to the same value in register 0.
- *
- * Select device speed for Realtek
- * Page 0 - Address 0x0: Bit 6: 1 and Bit 13: 0 to determine device speed as 1000Mbps
- * Note: changes to registers 0.12, 0.13, 0.6 and 0.8 take effect only after
- * a software reset (0.15), a Restart_AN (0.9), or a PWD (0.11) transition
- * from power-down to normal operation.
- */
-static void mdio_set_phy_speed(u8 mac_idx, u8 phy_addr, u8 reg)
-{
-	u32 regval;
-	u8 page = 0;
-
-	if (reg == MARVELL_PHY)
-		page = 2;
-	else
-		page = 0;
-	mdio_select_page(mac_idx, phy_addr, reg, page);
-
-	regval = mdio_clause22_read(mac_idx, phy_addr, 21);
-	//val |= BIT(6) | BIT(13); as BIT13=0 anyway
-	regval |= (1 << 6); //Set bit 6 = 1; Select speed 1000Mbps
-	if (reg == REALTEK_PHY)
-		regval &= ~(1 << 13);
-
-	mdio_clause22_write(mac_idx, phy_addr, 21, regval);
-
-	mdio_reset_phy(mac_idx, phy_addr, reg);
-
-	page = 0; // select page 0
-	mdio_select_page(mac_idx, phy_addr, reg, page);
 }
 
 /*
@@ -329,20 +275,24 @@ static void mdio_set_phy_speed(u8 mac_idx, u8 phy_addr, u8 reg)
  * Bit 9: Restart Copper Auto-Negotiation
  * Bit 6 & 13: Speed Selection
  */
-static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
+static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg,
+				bool copper_an)
 {
 	u32 regval;
 	u8 page = 0;
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
 
 	if (reg == MARVELL_PHY) {
 		// Full duplex (bit 8), 1000Mbps
 		regval |= (1 << 8) | (1 << 6);
 
-		// Clear auto-negotiation enable (bit 12)
-		regval &= ~(1 << 12); //Disable AN
+		if (copper_an)
+			regval |= (1 << 12);
+		else
+			// Clear auto-negotiation enable (bit 12)
+			regval &= ~(1 << 12); //Disable AN
 	} else {
 		// Full duplex (bit 8), 1000Mbps
 		regval |= (1 << 6) | (1 << 8);
@@ -353,7 +303,7 @@ static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
 		regval |= (1 << 9);
 	}
 
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 	// mdelay(10);
 
 	mdio_reset_phy(mac_idx, phy_addr, reg);
@@ -364,25 +314,63 @@ static void mdio_phy_config_pcs(u8 mac_idx, u8 phy_addr, u8 reg)
 }
 
 /* Apply external PHY Configuration */
-void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg)
+void mdio_phy_config(u8 mac_idx, u8 phy_addr, u8 reg, bool copper_an)
 {
-	// mdio_set_phy_speed(mac_idx, phy_addr, reg);
-	mdio_phy_config_pcs(mac_idx, phy_addr, reg);
+	mdio_phy_config_pcs(mac_idx, phy_addr, reg, copper_an);
+}
+
+static int mdio_wait_reset_done(u8 mac_idx, u8 phy_addr)
+{
+	ulong start;
+	int regval;
+
+	start = get_timer(0);
+	while (1) {
+		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
+		if (regval < 0)
+			return regval;
+		if (!(regval & (1 << 15)))
+			return 0;
+		if (get_timer(start) > MDIO_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY reset timeout\n");
+			return -ETIMEDOUT;
+		}
+		mdelay(1);
+	}
 }
 
 /* PHY software reset: Reg 0_0[15], wait until it self-clears */
-void mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
+int mdio_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
 {
-	u32 regval;
+	int regval;
 
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0); //Control Reg
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); //Control Reg
 	regval = regval | (1 << 15); //Reset PHY
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 
-	do {
-		regval = mdio_clause22_read(mac_idx, phy_addr, 0);
-	} while ((regval & (1 << 15)) != 0); // Wait until reset done
+	return mdio_wait_reset_done(mac_idx, phy_addr);
+}
+
+int mdio_soft_reset_phy(u8 mac_idx, u8 phy_addr, u8 reg)
+{
+	ulong start;
+	u32 regval;
+
+	if (reg == REALTEK_PHY || reg == MARVELL_PHY)
+		mdio_select_page(mac_idx, phy_addr, reg, 0);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval | (1 << 15));
+
+	start = get_timer(0);
+	while (ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0) & (1 << 15)) {
+		if (get_timer(start) > MDIO_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY reset timeout\n");
+			return -ETIMEDOUT;
+		}
+		mdelay(1);
+	}
+	return 0;
 }
 
 /*
@@ -395,10 +383,9 @@ void mdio_set_phy_an(u8 mac_idx, u8 phy_addr, u8 reg)
 {
 	uint16_t regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 1); // Page 1
-	regval = mdio_clause22_read(mac_idx, phy_addr,
-				    0); // Fiber Control Register (0_1)
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); // Fiber Control Register (0_1)
 	regval |= (1 << 12); //Bit 12: enable AN
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); // Page 0
 }
 
@@ -410,10 +397,10 @@ void mdio_setup_copper_an(u8 mac_idx, u8 phy_addr, u8 reg)
 {
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0); //Control Reg
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); //Control Reg
 	regval = regval | (1 << 12); //12 Auto-Negotiation
 	regval = regval | (1 << 9); // 9 Restart Copper Auto-Negotiation
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 }
 
 /* Enable the external PHY loopback: Reg 0_0[14] */
@@ -423,12 +410,12 @@ void mdio_enable_exphy_lb(u8 mac_idx, u8 phy_addr, u8 reg)
 	printf("Config PHY with PCS Loopback\n");
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
 
 	// Set loopback (bit 14)
 	regval |= (1 << 14);
 
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 	// mdelay(100);
 }
 
@@ -441,12 +428,12 @@ void mdio_disable_exphy_lb(u8 mac_idx, u8 phy_addr, u8 reg)
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
 
 	// De-assert loopback (bit 14)
 	regval &= ~(1 << 14);
 
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 	mdelay(100);
 }
 
@@ -464,8 +451,7 @@ int mdio_wait_copper_linkup(u8 mac_idx, u8 phy_addr,
 
 	mdio_select_page(mac_idx, phy_addr, reg, 0); // Page 0
 	do {
-		regval = mdio_clause22_read(mac_idx, phy_addr,
-					    1); //Copper Status Register
+		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 1); //Copper Status Register
 		// Bit 5: Auto-Negotiation process complete && Bit 2: Copper Link
 		if ((regval & (1 << 5)) && (regval & (1 << 2))) {
 			status = 1;
@@ -483,9 +469,9 @@ void mdio_set_advertise_1000base_t_full_duplex(u8 mac_idx,
 {
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, MARVELL_PHY, 0); //select page 0
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0); //Control Reg
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0); //Control Reg
 	regval = regval | (1 << 15); //Reset PHY
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 }
 
 /*
@@ -497,10 +483,9 @@ void mdio_set_sgmii_an_bypass_mode(u8 mac_idx, u8 phy_addr)
 {
 	uint16_t regval;
 	mdio_select_page(mac_idx, phy_addr, MARVELL_PHY, 1); // Page 1
-	regval = mdio_clause22_read(mac_idx, phy_addr,
-				    26); // Fiber Specific Control Register 2
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 26); // Fiber Specific Control Register 2
 	regval |= (1 << 6); //Bit 6: enable bypass
-	mdio_clause22_write(mac_idx, phy_addr, 26, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 26, regval);
 	mdio_select_page(mac_idx, phy_addr, MARVELL_PHY, 0); // Page 0
 }
 
@@ -519,9 +504,7 @@ static inline int mdio_wait_sgmii_link_up_from_marvell_phy(u8 mac_idx,
 	mdio_select_page(mac_idx, phy_addr, MARVELL_PHY, 1); // Page 1
 
 	do {
-		regval = mdio_clause22_read(
-			mac_idx, phy_addr,
-			17); // Fiber Specific Status Register
+		regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 17); // Fiber Specific Status Register
 		// Bit 5: Sync status && Bit 10: Link (real time) && Bit 11: Speed and Duplex Resolved
 		if ((regval & (1 << 5)) && (regval & (1 << 10)) &&
 		    (regval & (1 << 11))) {
@@ -544,11 +527,10 @@ void mdio_set_stub_lb(u8 mac_idx, u8 phy_addr, u8 reg)
 {
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
-	regval = mdio_clause22_read(mac_idx, phy_addr,
-				    18); // Page 6, Register 18
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18); // Page 6, Register 18
 	regval |= (1 << 4); //Reset CRC Counter
 	regval |= (1 << 3); //Enable Stub Test
-	mdio_clause22_write(mac_idx, phy_addr, 18, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18, regval);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 }
 
@@ -560,65 +542,54 @@ void mdio_disable_stub_lb(u8 mac_idx, u8 phy_addr, u8 reg)
 {
 	u32 regval;
 	mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
-	regval = mdio_clause22_read(mac_idx, phy_addr,
-				    18); // Page 6, Register 18
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18); // Page 6, Register 18
 	regval &= ~(1 << 3); //Disable Stub Test
-	mdio_clause22_write(mac_idx, phy_addr, 18, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18, regval);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //select page 0
 
 	mdio_reset_phy(mac_idx, phy_addr, reg);
 	mdelay(10);
 }
 
-/* Start the Marvell PHY packet generator (page 6) over MDIO C22 */
-void mdio_setup_start_pg(u8 mac_idx, u8 phy_addr, u8 reg)
-{
-	mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
-
-	/* Gap between packets of the PHY packet generator (copper) */
-	mdio_clause22_write(mac_idx, phy_addr, 19, 0x0C); // IPG = 12 byte
-
-	/* CRC counter reset */
-	mdio_clause22_write(mac_idx, phy_addr, 18, 0x10); // Reg 18, bit 4 = 1
-	mdelay(100);
-
-	// Config Packet Generator:
-	uint16_t pg_ctrl = (0xFE << 8) | // burst size = 0xFE packets
-			   (0 << 7) | // Trigger send  (0: start)
-			   (0 << 6) | // no self-clear
-			   (1 << 4) | // Enable CRC checker
-			   (1 << 3) | // Enable PG
-			   (0 << 2) | // Payload pseudo-random
-			   (0 << 1) | // Packet length: 64 byte
-			   (0 << 0); // Don't check CRC
-
-	mdio_clause22_write(mac_idx, phy_addr, 16,
-			    pg_ctrl); // start send packet
-	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
-}
-
 void realtek_conf(u8 mac_idx, int phy_addr)
 {
-    mdio_clause22_write(mac_idx, phy_addr, 0, 0x8000);  
-    mdio_clause22_write(mac_idx, phy_addr, 0x1f, 0xd08);  
-    // mdio_clause22_write(mac_idx, phy_addr, 0x11, 0xc);  
-    mdio_clause22_write(mac_idx, phy_addr, 0x15, 0x11);  
-    mdio_clause22_write(mac_idx, phy_addr, 0x1f, 0x0);  
-    mdio_clause22_write(mac_idx, phy_addr, 0x1f, 0xd04);  
-    // mdio_clause22_write(mac_idx, phy_addr, 0x10, 0x617f);
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, 0x8000);  
+    mdio_wait_reset_done(mac_idx, phy_addr);
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0xd08);  
+    // ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x11, 0xc);  
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x15, 0x11);  
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0x0);  
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0xd04);  
+    // ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x10, 0x617f);
  
-    mdio_clause22_write(mac_idx, phy_addr, 0x1f, 0x0);
-    mdio_clause22_write(mac_idx, phy_addr, 0x9, 0x300);
-    mdio_clause22_write(mac_idx, phy_addr, 0x0, 0x1240);
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x1f, 0x0);
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x9, 0x300);
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x0, 0x1240);
 }
-void mdio_setup_realtek_phy_autoneg(u8 mac_idx)
+void mdio_rmii_enable_mii_loopback(u8 mac_idx, u8 phy_addr)
 {
-	u32 rval;
-	u32 sgmii_base =
-		SGMII0_BASE + ((mac_idx - 1) * SGMII_CONFIG_RANGE);
-	rval = readl(sgmii_base + 0x1c00);
-	rval = (rval | (0x1 << 12));
-	writel(rval, sgmii_base + 0x1c00);
+	u16 regval;
+
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x19);
+	regval &= ~((1 << 15) | (1 << 14));
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x19, regval);
+
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
+	regval |= (1 << 14) | (1 << 13);
+	regval &= ~(1 << 12);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
+}
+void mdio_rmii_disable_mii_loopback(u8 mac_idx, u8 phy_addr)
+{
+	u16 regval;
+
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
+	regval &= ~(1 << 14);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
+
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x19);
+	regval |= (1 << 15);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0x19, regval);
 }
 void mdio_disable_realtek_phy_autoneg(u8 mac_idx, u8 phy_addr,
 					     u8 reg)
@@ -627,10 +598,10 @@ void mdio_disable_realtek_phy_autoneg(u8 mac_idx, u8 phy_addr,
 	//Select page 0
 	mdio_select_page(mac_idx, phy_addr, reg, 0);
 	// Read value of Address 0x00
-	regval = mdio_clause22_read(mac_idx, phy_addr, 0);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0);
 	regval &= ~(1 << 12);
 
-	mdio_clause22_write(mac_idx, phy_addr, 0, regval);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 0, regval);
 }
 
 u32 wait_auto_neg_comple(u8 mac_idx, u8 phyaddr,
@@ -641,7 +612,7 @@ u32 wait_auto_neg_comple(u8 mac_idx, u8 phyaddr,
 	u32 count = 8000;
 
 	do {
-		regval = mdio_clause22_read(mac_idx, phyaddr, 1);
+		regval = ax_mdio_read(mac_idx, phyaddr, MDIO_DEVAD_NONE, 1);
 		auto_neo_complete = (regval >> 5) & 0x1;
 		mdelay(1);
 	} while (!(auto_neo_complete) && --count);
@@ -663,11 +634,15 @@ int eth_init_exPhy(u8 mac_idx, u8 phyaddr, eth_test_options opt,
 	int status = 0;
 
 	//Reset PHY
-	mdio_reset_phy(mac_idx, phyaddr, reg);
+	status = mdio_reset_phy(mac_idx, phyaddr, reg);
+	if (status < 0)
+		return status;
 
 	//Setup PHY mode: SGMII (System mode) to Copper
 	if (opt.exPhy_mode == ENA_EX_PHY_MODE) {
-		mdio_setup_phy_mode(mac_idx, phyaddr, reg);
+		status = mdio_setup_phy_mode(mac_idx, phyaddr, reg);
+		if (status < 0)
+			return status;
 	}
 
 	// Setup bypass AN for PHY
@@ -684,7 +659,9 @@ int eth_init_exPhy(u8 mac_idx, u8 phyaddr, eth_test_options opt,
 		mdio_setup_copper_an(mac_idx, phyaddr, reg);
 	}
 
-	mdio_phy_config(mac_idx, phyaddr, reg);
+	mdio_phy_config(mac_idx, phyaddr, reg,
+			opt.eth_run_test_ops == EXTERNAL_PHY_RJ45_LOOPBACK ||
+			opt.eth_run_test_ops == EXTERNAL_PHY_COPPER);
 
 	if (reg == REALTEK_PHY)
 		realtek_conf(mac_idx, phyaddr);
@@ -716,91 +693,88 @@ int eth_init_exPhy(u8 mac_idx, u8 phyaddr, eth_test_options opt,
  * T-Unit software reset.
  * 31.F001[13] - 0: normal; 1: reset
  */
-void eth_xgmii_TUNIT_sw_reset(u32 phyaddr)
+static int xgmii_c45_wait_clear(u32 phyaddr, u32 dev_addr, u32 reg_addr,
+				u32 bit)
 {
-	u32 mac_base = XGMII_MAC_BASE;
-	u32 reg_val = 0;
+	ulong start = get_timer(0);
 
-	reg_val = mdio_clause45_read(mac_base, phyaddr, 31, 0xF001);
-	/* Bit 13: software reset the T Unit */
-	reg_val |= (1 << 13);
-	mdio_clause45_write(mac_base, phyaddr, 31, 0xF001, reg_val);
-	while (reg_val & (1 << 13)) {
-		reg_val = mdio_clause45_read(mac_base, phyaddr, 31, 0xF001);
+	while (ax_mdio_read(0, phyaddr, dev_addr, reg_addr) &
+	       bit) {
+		if (get_timer(start) > XGMII_PHY_RESET_TIMEOUT_MS) {
+			printf("PHY reset timeout: %d.%04x\n", dev_addr,
+			       reg_addr);
+			return -ETIMEDOUT;
+		}
 		mdelay(100);
 	}
+	return 0;
+}
+
+int eth_xgmii_TUNIT_sw_reset(u32 phyaddr)
+{
+	u32 reg_val = 0;
+
+	reg_val = ax_mdio_read(0, phyaddr, 31, 0xF001);
+	/* Bit 13: software reset the T Unit */
+	reg_val |= (1 << 13);
+	ax_mdio_write(0, phyaddr, 31, 0xF001, reg_val);
+	if (xgmii_c45_wait_clear(phyaddr, 31, 0xF001, 1 << 13))
+		return -ETIMEDOUT;
 	printf("Done SW Reset T Unit\n");
+	return 0;
 }
 /*
  * Copper software reset.
  * PMA/PMD - 1.0000[15] - 0: normal; 1: reset
  * PCS     - 3.0000[15] - 0: normal; 1: reset
  */
-void eth_xgmii_copper_sw_reset(u32 phyaddr)
+int eth_xgmii_copper_sw_reset(u32 phyaddr)
 {
-	u32 mac_base = XGMII_MAC_BASE;
 	u32 reg_val = 0;
 
-	reg_val = mdio_clause45_read(mac_base, phyaddr, 1, 0x0000);
+	reg_val = ax_mdio_read(0, phyaddr, 1, 0x0000);
 	/* Bit 15: PMA/PMD software reset */
 	reg_val |= (1 << 15);
-	mdio_clause45_write(mac_base, phyaddr, 1, 0x0000, reg_val);
-	while (reg_val & (1 << 15)) {
-		reg_val = mdio_clause45_read(mac_base, phyaddr, 1, 0x0000);
-		mdelay(100);
-	}
+	ax_mdio_write(0, phyaddr, 1, 0x0000, reg_val);
+	if (xgmii_c45_wait_clear(phyaddr, 1, 0x0000, 1 << 15))
+		return -ETIMEDOUT;
 	printf("Done PMA/PMD SW Reset Copper\n");
 
 	/* Bit 15: PCS software reset */
-	reg_val = mdio_clause45_read(mac_base, phyaddr, 3, 0x0000);
+	reg_val = ax_mdio_read(0, phyaddr, 3, 0x0000);
 	reg_val |= (1 << 15);
-	mdio_clause45_write(mac_base, phyaddr, 3, 0x0000, reg_val);
-	while (reg_val & (1 << 15)) {
-		reg_val = mdio_clause45_read(mac_base, phyaddr, 3, 0x0000);
-		mdelay(100);
-	}
+	ax_mdio_write(0, phyaddr, 3, 0x0000, reg_val);
+	if (xgmii_c45_wait_clear(phyaddr, 3, 0x0000, 1 << 15))
+		return -ETIMEDOUT;
 	printf("Done PCS SW Reset Copper\n");
+	return 0;
 }
-/* Read the firmware revision */
-static inline int eth_read_fw_revision(u32 phyaddr)
-{
-	u32 mac_base = XGMII_MAC_BASE;
-	u32 revison_ab = 0, revison_cd = 0, revison = 0;
-	int status;
-
-	revison_ab = mdio_clause45_read(mac_base, phyaddr, 1, 0xc011);
-	revison_cd = mdio_clause45_read(mac_base, phyaddr, 1, 0xc012);
-
-	if ((revison_ab != 0) && (revison_ab != 0xffff) && (revison_cd != 0) &&
-	    (revison_cd != 0xffff)) {
-		revison = (revison_ab << 16) | revison_cd;
-		printf("Found Firmware Revison: %d", revison);
-		status = 1;
-	} else {
-		printf("Firmware not found");
-		status = 0;
-	}
-	return status;
-}
-void xgmii_enable_phy_loopback(u32 mac_base, u32 phyaddr)
+void xgmii_enable_phy_loopback(u8 mac_idx, u32 phyaddr)
 {
 	u32 reg_val = 0;
-	reg_val = mdio_clause45_read(mac_base, phyaddr, 0x3,
-				     0x0); //Default 0xA040
+	reg_val = ax_mdio_read(mac_idx, phyaddr, 0x3, 0x0); //Default 0xA040
 	reg_val |= (1 << 14); //Enable PHY Loopback
-	mdio_clause45_write(mac_base, phyaddr, 0x3, 0x0, reg_val); //Val 0xE040
+	ax_mdio_write(mac_idx, phyaddr, 0x3, 0x0, reg_val); //Val 0xE040
 	printf("LB Setting");
 	mdelay(1000);
-	reg_val = mdio_clause45_read(mac_base, phyaddr, 3, 0x0000);
+	reg_val = ax_mdio_read(mac_idx, phyaddr, 3, 0x0000);
+}
+void xgmii_disable_phy_loopback(u8 mac_idx, u32 phyaddr)
+{
+	u32 reg_val;
+
+	reg_val = ax_mdio_read(mac_idx, phyaddr, 3, 0x0000);
+	reg_val &= ~(1 << 14);
+	ax_mdio_write(mac_idx, phyaddr, 3, 0x0000, reg_val);
 }
 void mdio_phy_88e1512_packet_64bytes_gen(uint8_t mac_idx, uint8_t phy_addr, uint8_t reg){
     mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
 
     /* Gap between packets of the PHY packet generator (copper) */
-    mdio_clause22_write(mac_idx, phy_addr, 19, 0x0C);  // IPG = 12 byte
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 19, 0x0C);  // IPG = 12 byte
 
     /* CRC counter reset */
-    mdio_clause22_write(mac_idx, phy_addr, 18, 0x10);      // Reg 18, bit 4 = 1
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18, 0x10);      // Reg 18, bit 4 = 1
     mdelay(100);
 
     // Config Packet Generator:
@@ -814,7 +788,7 @@ void mdio_phy_88e1512_packet_64bytes_gen(uint8_t mac_idx, uint8_t phy_addr, uint
         //(1 << 1)    |  // Packet length: 64 bytes | 1518 bytes
         (1 << 0);      // TX Packet with CRC Error
 
-    mdio_clause22_write(mac_idx, phy_addr, 16, pg_ctrl);  // start send packet
+    ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16, pg_ctrl);  // start send packet
     mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
 }
 
@@ -822,7 +796,7 @@ void mdio_phy_88e1512_packet_64bytes_gen(uint8_t mac_idx, uint8_t phy_addr, uint
 void mdio_phy_88e1512_packet_gen_stop(u8 mac_idx, u8 phy_addr, u8 reg)
 {
 	mdio_select_page(mac_idx, phy_addr, reg, 6); //select page 6
-	mdio_clause22_write(mac_idx, phy_addr, 16, 0);
+	ax_mdio_write(mac_idx, phy_addr, MDIO_DEVAD_NONE, 16, 0);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
 }
 
@@ -832,11 +806,198 @@ void mdio_check_packet_gen_result(u8 mac_idx, u8 phy_addr, u8 reg)
 	u32 regval;
 
 	mdio_select_page(mac_idx, phy_addr, reg, 18); //select page 18
-	regval = mdio_clause22_read(mac_idx, phy_addr, 17);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 17);
 	printf("PHY - CRC Checker: %x\n", regval);
 	printf("PHY - RX Packet: %x\n", (regval >> 8) & 0xFF);
 	printf("PHY - CRC Error: %x\n", regval & 0xFF);
-	regval = mdio_clause22_read(mac_idx, phy_addr, 18);
+	regval = ax_mdio_read(mac_idx, phy_addr, MDIO_DEVAD_NONE, 18);
 	printf("reg18:%x\n", regval);
 	mdio_select_page(mac_idx, phy_addr, reg, 0); //return page 0
+}
+
+struct eth_mdio_cfg {
+	bool valid;
+	enum ax_eth_speed speed;
+	int mode;
+	u8 phy_addr;
+	u8 phy_type;
+	int link;
+};
+
+static struct eth_mdio_cfg eth_mdio_state[GMII_PORT_COUNT + 1];
+
+static struct eth_mdio_cfg *eth_mdio_get(u8 mac_idx)
+{
+	return mac_idx <= GMII_PORT_COUNT ? &eth_mdio_state[mac_idx] : NULL;
+}
+
+static const char *eth_mdio_if_name(enum ax_eth_speed speed)
+{
+	switch (speed) {
+	case AX_ETH_10G:
+		return "XGMII";
+	case AX_ETH_100M:
+		return "RMII";
+	default:
+		return "SGMII";
+	}
+}
+
+int eth_mdio_phy_init(u8 mac_idx, enum ax_eth_speed speed, int mode)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+	const struct ax_phy_desc *desc;
+	eth_test_options opt = { mode, DIS_EX_PHY_AN_BYBASS, ENA_EX_PHY_MODE };
+
+	if (!cfg)
+		return -EINVAL;
+
+	memset(cfg, 0, sizeof(*cfg));
+	cfg->speed = speed;
+	cfg->mode = mode;
+	cfg->phy_addr = INVALID_MAC_IDX;
+	cfg->phy_type = UNKNOWNED_PHY;
+
+	desc = ax_phy_probe(mac_idx, speed, &cfg->phy_addr);
+	if (!desc) {
+		printf("%s PHY not found\n", eth_mdio_if_name(speed));
+		return -ENODEV;
+	}
+
+	switch (speed) {
+	case AX_ETH_10G:
+		if (eth_xgmii_TUNIT_sw_reset(cfg->phy_addr) ||
+		    eth_xgmii_copper_sw_reset(cfg->phy_addr)) {
+			printf("XGMII PHY reset failed\n");
+			return -ETIMEDOUT;
+		}
+		xgmii_enable_phy_loopback(mac_idx, cfg->phy_addr);
+		cfg->valid = true;
+		return 1;
+	case AX_ETH_100M:
+		mdio_rmii_enable_mii_loopback(mac_idx, cfg->phy_addr);
+		mdelay(1000);
+		cfg->valid = true;
+		return 1;
+	case AX_ETH_1G:
+		cfg->phy_type = desc->phy_type;
+		cfg->valid = true;
+		cfg->link = eth_init_exPhy(mac_idx, cfg->phy_addr, opt,
+					   cfg->phy_type);
+		return cfg->link;
+	default:
+		return -EINVAL;
+	}
+}
+
+int eth_mdio_phy_up(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return -EINVAL;
+	if (cfg->speed != AX_ETH_1G)
+		return 0;
+	if (cfg->phy_type == UNKNOWNED_PHY)
+		return -ENODEV;
+
+	if ((cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK ||
+	     cfg->mode == EXTERNAL_PHY_COPPER) && cfg->link != 1) {
+		printf("External PHY copper link down: %d\n", cfg->link);
+		return -ENOLINK;
+	}
+
+	if (cfg->mode != EXTERNAL_PHY_COPPER &&
+	    (cfg->phy_type == REALTEK_PHY ||
+	     cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK) &&
+	    wait_auto_neg_comple(mac_idx, cfg->phy_addr, cfg->phy_type) != 1)
+		return -ENOLINK;
+
+	return 0;
+}
+
+int eth_mdio_phy_deinit(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+	int ret;
+
+	if (!cfg || !cfg->valid)
+		return 0;
+
+	switch (cfg->speed) {
+	case AX_ETH_10G:
+		xgmii_disable_phy_loopback(mac_idx, cfg->phy_addr);
+		ret = eth_xgmii_copper_sw_reset(cfg->phy_addr);
+		break;
+	case AX_ETH_100M:
+		mdio_rmii_disable_mii_loopback(mac_idx, cfg->phy_addr);
+		ret = mdio_soft_reset_phy(mac_idx, cfg->phy_addr,
+					  UNKNOWNED_PHY);
+		break;
+	case AX_ETH_1G:
+		if (cfg->mode == EXTERNAL_PHY_RJ45_LOOPBACK) {
+			mdio_disable_stub_lb(mac_idx, cfg->phy_addr,
+					     cfg->phy_type);
+		} else if (cfg->mode == EXTERNAL_PHY_LOOPBACK) {
+			mdio_disable_exphy_lb(mac_idx, cfg->phy_addr,
+					      cfg->phy_type);
+			if (cfg->phy_type == MARVELL_PHY)
+				mdio_setup_copper_an(mac_idx, cfg->phy_addr,
+						     cfg->phy_type);
+		}
+		ret = mdio_soft_reset_phy(mac_idx, cfg->phy_addr,
+					  cfg->phy_type);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+	cfg->valid = false;
+	return ret;
+}
+
+u8 eth_mdio_phy_addr(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	return cfg ? cfg->phy_addr : INVALID_MAC_IDX;
+}
+
+u8 eth_mdio_phy_type(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	return cfg ? cfg->phy_type : UNKNOWNED_PHY;
+}
+
+void eth_mdio_phy_an(u8 mac_idx, bool on)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return;
+	if (on)
+		mdio_setup_copper_an(mac_idx, cfg->phy_addr, cfg->phy_type);
+	else
+		mdio_disable_realtek_phy_autoneg(mac_idx, cfg->phy_addr,
+						 cfg->phy_type);
+}
+
+u32 eth_mdio_phy_wait_an(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return 0;
+	return wait_auto_neg_comple(mac_idx, cfg->phy_addr, cfg->phy_type);
+}
+
+void eth_mdio_phy_pkt_gen(u8 mac_idx)
+{
+	struct eth_mdio_cfg *cfg = eth_mdio_get(mac_idx);
+
+	if (!cfg)
+		return;
+	mdio_phy_88e1512_packet_64bytes_gen(mac_idx, cfg->phy_addr,
+					    cfg->phy_type);
 }
