@@ -1,0 +1,15 @@
+if TARGET_ML
+
+config SYS_BOARD
+	string
+	default "ml"
+
+config SYS_VENDOR
+	string
+	default "axiado"
+
+config SYS_CONFIG_NAME
+	string
+	default "ml"
+
+endif

@@ -11,66 +11,8 @@
 
 #include "ax_diag.h"
 
-#include "ax_pinmux.h"
 #include "ax_i2c.h"
-
-#if defined(CONFIG_TARGET_MK)
-/* bus n = I2Cn (n = 0..12), bus 13 + n = I2Cn_1 */
-#define CONFIG_MAX_I2C 26
-static const ulong i2c_base[CONFIG_MAX_I2C] = {
-    AX3000_CSR_BASE_ADRS_I2C0,   AX3000_CSR_BASE_ADRS_I2C1,
-    AX3000_CSR_BASE_ADRS_I2C2,   AX3000_CSR_BASE_ADRS_I2C3,
-    AX3000_CSR_BASE_ADRS_I2C4,   AX3000_CSR_BASE_ADRS_I2C5,
-    AX3000_CSR_BASE_ADRS_I2C6,   AX3000_CSR_BASE_ADRS_I2C7,
-    AX3000_CSR_BASE_ADRS_I2C8,   AX3000_CSR_BASE_ADRS_I2C9,
-    AX3000_CSR_BASE_ADRS_I2C10,  AX3000_CSR_BASE_ADRS_I2C11,
-    AX3000_CSR_BASE_ADRS_I2C12,
-    AX3000_CSR_BASE_ADRS_I2C0_1,  AX3000_CSR_BASE_ADRS_I2C1_1,
-    AX3000_CSR_BASE_ADRS_I2C2_1,  AX3000_CSR_BASE_ADRS_I2C3_1,
-    AX3000_CSR_BASE_ADRS_I2C4_1,  AX3000_CSR_BASE_ADRS_I2C5_1,
-    AX3000_CSR_BASE_ADRS_I2C6_1,  AX3000_CSR_BASE_ADRS_I2C7_1,
-    AX3000_CSR_BASE_ADRS_I2C8_1,  AX3000_CSR_BASE_ADRS_I2C9_1,
-    AX3000_CSR_BASE_ADRS_I2C10_1, AX3000_CSR_BASE_ADRS_I2C11_1,
-    AX3000_CSR_BASE_ADRS_I2C12_1,
-};
-#else
-#define CONFIG_MAX_I2C 33
-static const ulong i2c_base[CONFIG_MAX_I2C] = {
-    AX3000_CSR_BASE_ADRS_I2C_0,
-    AX3000_CSR_BASE_ADRS_I2C_1,
-    AX3000_CSR_BASE_ADRS_I2C_2,
-    AX3000_CSR_BASE_ADRS_I2C_3,
-    AX3000_CSR_BASE_ADRS_I2C_4,
-    AX3000_CSR_BASE_ADRS_I2C_5,
-    AX3000_CSR_BASE_ADRS_I2C_6,
-    AX3000_CSR_BASE_ADRS_I2C_7,
-    AX3000_CSR_BASE_ADRS_I2C_8,
-    AX3000_CSR_BASE_ADRS_I2C_9,
-    AX3000_CSR_BASE_ADRS_I2C_10,
-    AX3000_CSR_BASE_ADRS_I2C_11,
-    AX3000_CSR_BASE_ADRS_I2C_12,
-    AX3000_CSR_BASE_ADRS_I2C_13,
-    AX3000_CSR_BASE_ADRS_I2C_14,
-    AX3000_CSR_BASE_ADRS_I2C_15,
-    AX3000_CSR_BASE_ADRS_I2C,
-    AX3000_CSR_BASE_ADRS_I2C_17,
-    AX3000_CSR_BASE_ADRS_I2C_18,
-    AX3000_CSR_BASE_ADRS_I2C_19,
-    AX3000_CSR_BASE_ADRS_I2C_20,
-    AX3000_CSR_BASE_ADRS_I2C_21,
-    AX3000_CSR_BASE_ADRS_I2C_22,
-    AX3000_CSR_BASE_ADRS_I2C_23,
-    AX3000_CSR_BASE_ADRS_I2C_24,
-    AX3000_CSR_BASE_ADRS_I2C_25,
-    AX3000_CSR_BASE_ADRS_I2C_26,
-    AX3000_CSR_BASE_ADRS_I2C_27,
-    AX3000_CSR_BASE_ADRS_I2C_28,
-    AX3000_CSR_BASE_ADRS_I2C_29,
-    AX3000_CSR_BASE_ADRS_I2C_30,
-    AX3000_CSR_BASE_ADRS_I2C_31,
-    AX3000_CSR_BASE_ADRS_I2C_32,
-};
-#endif
+#include "cdns_i2c.h"
 
 #define CDNS_I2C_CR_OFFSET      0X00
 #define CDNS_I2C_SR_OFFSET      0x04
@@ -137,22 +79,14 @@ static const ulong i2c_base[CONFIG_MAX_I2C] = {
 
 #define CDNS_I2C_RXDV_TIMEOUT_MS	1000
 
-#define CONFIG_I2C_CLK 100000000
-
 #define CONFIG_I2C_MAX_DEPTH    32
 
 #define CDNS_I2C_DIVA_MAX	4
 #define CDNS_I2C_DIVB_MAX	64
 
-static int cdns_i2c_check_bus(uint bus)
-{
-    return bus >= CONFIG_MAX_I2C ? -AX_I2C_ERR_INVALID_PARAM : 0;
-}
-
 /* Wait for an interrupt */
-static u32 cdns_i2c_wait(uint bus, u32 mask)
+static u32 cdns_i2c_wait(void __iomem *base, u32 mask)
 {
-    void __iomem *base = (void __iomem *)i2c_base[bus];
 	int timeout, int_status;
 
 	for (timeout = 0; timeout < 100; timeout++) {
@@ -172,9 +106,9 @@ static u32 cdns_i2c_wait(uint bus, u32 mask)
  * Wait for the transfer to finish and map the controller status to an
  * AX_I2C_ERR code (error bits take priority over COMP).
  */
-static int cdns_i2c_wait_done(uint bus)
+static int cdns_i2c_wait_done(void __iomem *base)
 {
-    u32 sts = cdns_i2c_wait(bus, CDNS_I2C_INTERRUPT_COMP |
+    u32 sts = cdns_i2c_wait(base, CDNS_I2C_INTERRUPT_COMP |
                             CDNS_I2C_INTERRUPT_NACK |
                             CDNS_I2C_INTERRUPT_ARBLOST |
                             CDNS_I2C_INTERRUPT_TO |
@@ -245,24 +179,12 @@ static int cdns_i2c_calc_divs(unsigned long *f, unsigned long input_clk,
     return 0;
 }
 
-static int cdns_i2c_set_bus_speed(uint bus, unsigned int speed)
+static int cdns_i2c_set_bus_speed(struct ax_i2c_ctrl *c, unsigned int speed)
 {
-    void __iomem *base = (void __iomem *)i2c_base[bus];
+    void __iomem *base = c->base;
     u32 div_a = 0, div_b = 0;
     unsigned long speed_p = speed;
     int ret = 0;
-    char name[8];
-
-    ret = cdns_i2c_check_bus(bus);
-    if (ret)
-        return ret;
-
-    if (bus == 16)
-        snprintf(name, sizeof(name), "I2C");
-    else
-        snprintf(name, sizeof(name), "I2C%u", bus);
-
-    ax_pinmux_set_state(name);
 
     if (speed > I2C_SPEED_FAST_RATE) {
         printf("%s, failed to set clock speed to %u\n", __func__,
@@ -270,12 +192,9 @@ static int cdns_i2c_set_bus_speed(uint bus, unsigned int speed)
         return -AX_I2C_ERR_INVALID_PARAM;
     }
 
-    ret = cdns_i2c_calc_divs(&speed_p, CONFIG_I2C_CLK, &div_a, &div_b);
+    ret = cdns_i2c_calc_divs(&speed_p, c->desc->ref_clk_hz, &div_a, &div_b);
     if (ret)
         return ret;
-
-    /* printf("%s: I2C_%d:%p \ndiv_a: %d, div_b: %d, input freq: %d, speed: %d/%ld\n", */
-    /*         __func__, bus, base, div_a, div_b, CONFIG_I2C_CLK, speed, speed_p); */
 
     writel((div_b << CDNS_I2C_CONTROL_DIV_B_SHIFT) |
             (div_a << CDNS_I2C_CONTROL_DIV_A_SHIFT) , base + CDNS_I2C_CR_OFFSET);
@@ -290,25 +209,19 @@ static int cdns_i2c_set_bus_speed(uint bus, unsigned int speed)
     return 0;
 }
 
-static int cdns_i2c_write(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
-    void __iomem *base;
-    uint bus, addr;
+static int cdns_i2c_write(struct ax_i2c_ctrl *c, const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
+    void __iomem *base = c->base;
+    uint addr;
 	int ret;
     uint i;
 
     if (!client)
         return -AX_I2C_ERR_INVALID_PARAM;
 
-    bus = client->bus;
     addr = client->addr;
 
-    ret = cdns_i2c_check_bus(bus);
-    if (ret)
-        return ret;
     if (len && !buf)
         return -AX_I2C_ERR_INVALID_PARAM;
-
-    base = (void __iomem *)i2c_base[bus];
 
     /* Set the controller in Master transmit mode and clear FIFO */
 	clrbits_32(base + CDNS_I2C_CR_OFFSET, CDNS_I2C_CONTROL_RW);
@@ -324,30 +237,24 @@ static int cdns_i2c_write(const struct ax_i2c_client *client, uint reg, uint len
     /* Trigger write only after loading data */
     writel(addr, base + CDNS_I2C_AR_OFFSET);
 
-	ret = cdns_i2c_wait_done(bus);
+	ret = cdns_i2c_wait_done(base);
 	if (ret)
 		return ret;
 
     return 0;
 }
 
-static int cdns_i2c_read(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
-    void __iomem *base;
-    uint bus, addr;
+static int cdns_i2c_read(struct ax_i2c_ctrl *c, const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
+    void __iomem *base = c->base;
+    uint addr;
 	int ret;
     uint i;
 
     if (!client || !buf || !len)
         return -AX_I2C_ERR_INVALID_PARAM;
 
-    bus = client->bus;
     addr = client->addr;
 
-    ret = cdns_i2c_check_bus(bus);
-    if (ret)
-        return ret;
-
-    base = (void __iomem *)i2c_base[bus];
 
     /* Set the controller in Master receive mode and clear FIFO */
 	clrbits_le32(base + CDNS_I2C_CR_OFFSET, CDNS_I2C_CONTROL_RW);
@@ -359,7 +266,7 @@ static int cdns_i2c_read(const struct ax_i2c_client *client, uint reg, uint len,
 
     writel(addr, base + CDNS_I2C_AR_OFFSET);
 
-	ret = cdns_i2c_wait_done(bus);
+	ret = cdns_i2c_wait_done(base);
 	if (ret)
 		return ret;
 
@@ -370,7 +277,7 @@ static int cdns_i2c_read(const struct ax_i2c_client *client, uint reg, uint len,
 
     writel(addr, base + CDNS_I2C_AR_OFFSET);
 
-	ret = cdns_i2c_wait_done(bus);
+	ret = cdns_i2c_wait_done(base);
 	if (ret)
 		return ret;
 
@@ -381,8 +288,13 @@ static int cdns_i2c_read(const struct ax_i2c_client *client, uint reg, uint len,
     return 0;
 }
 
-struct ax_i2c_ops i2c = {
+static const struct ax_i2c_ops cdns_i2c_ops = {
     .set_bus_speed = cdns_i2c_set_bus_speed,
     .read = cdns_i2c_read,
     .write = cdns_i2c_write,
+};
+
+const struct ax_i2c_driver cdns_i2c_driver = {
+    .name = "cdns-i2c",
+    .ops = &cdns_i2c_ops,
 };

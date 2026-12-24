@@ -17,7 +17,7 @@
 		#size-cells = <0>;
 
 		cpu0: cpu@0 {
-			compatible = "arm,cortex-a53";
+			compatible = "arm,cortex-a35";
 			device_type = "cpu";
 			reg = <0x0 0x0>;
             d-cache-size = <0x8000>;
@@ -43,7 +43,7 @@
 		refclk: refclk {
 			compatible = "fixed-clock";
 			#clock-cells = <0>;
-			clock-frequency = <125000000>;
+			clock-frequency = <124416000>;
 			u-boot,dm-pre-reloc;
 		};
 

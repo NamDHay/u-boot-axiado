@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <irq_func.h>
+#include <linker_lists.h>
+#include <linux/errno.h>
+#include <linux/types.h>
 
 struct ax_pcie_bar {
 	u64 addr;
@@ -41,56 +44,101 @@ struct ax_pcie_msi {
 	bool enabled;
 };
 
+
+#define AX_PCIE_MAX	3
+
+struct ax_pcie_ctrl;
+struct ax_pcie_ops;
+
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_pcie_driver {
+	const char *name;
+	const struct ax_pcie_ops *ops;
+	size_t priv_size;			/* allocated per instance */
+};
+
+/* One per controller instance, from the SoC map (data only) */
+struct ax_pcie_desc {
+	uint id;
+	phys_addr_t base;
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_pcie_driver *drv;
+};
+
+/* Runtime instance */
+struct ax_pcie_ctrl {
+	const struct ax_pcie_desc *desc;
+	void __iomem *base;
+	void *priv;				/* vendor state */
+	bool probed;
+};
+
+#define AX_PCIE_DESC(_id, _base, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_pcie_desc, pcie_##_id, ax_pcie_desc) = {	\
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
+
+struct ax_pcie_ctrl *ax_pcie_get(uint id);	/* NULL: no controller/driver */
+int ax_pcie_list(void);				/* print id -> driver map */
+
+#define AX_PCIE_CALL(id, op, ...)					\
+({								\
+	struct ax_pcie_ctrl *__c = ax_pcie_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
+
+/* Vendor backend. id = port number (1: x1, 2: x2). */
 struct ax_pcie_ops {
+	int (*probe)(struct ax_pcie_ctrl *c);		/* once, on first use; optional */
 	/* Common function */
-	int (*init)(u8 port, u8 controller_mode, u8 speed);
-	int (*reset)(u8 port);
-	int (*debug_print)(u8 port);
+	int (*init)(struct ax_pcie_ctrl *c, u8 controller_mode, u8 speed);
+	int (*reset)(struct ax_pcie_ctrl *c);
+	int (*debug_print)(struct ax_pcie_ctrl *c);
 
 	/* RP function */
-	int (*get_regions)(u8 port,
+	int (*get_regions)(struct ax_pcie_ctrl *c,
 			   struct ax_pci_region **regions,
 			   int *region_cnt);
 
-	int (*cfg_read)(int port, u8 bus, u8 dev, u8 func,
+	int (*cfg_read)(struct ax_pcie_ctrl *c, u8 bus, u8 dev, u8 func,
 			u16 offset, u32 *val);
 
-	int (*cfg_write)(int port, u8 bus, u8 dev, u8 func,
+	int (*cfg_write)(struct ax_pcie_ctrl *c, u8 bus, u8 dev, u8 func,
 			 u16 offset, u32 val);
 
-	int (*mem_read)(u8 port, u64 offset, void *buf, size_t len);
-	int (*mem_write)(u8 port, u64 offset, const void *buf, size_t len);
-    struct ax_pcie_msi * (*request_msi_handle)(u8 port, 
-                                                   interrupt_handler_t *handler, 
-                                                   void *arg, 
-                                                   u8 nr_vectors);
-	int (*release_msi_handle)(u8 port, u64 address, u16 data);
+	int (*mem_read)(struct ax_pcie_ctrl *c, u64 offset, void *buf, size_t len);
+	int (*mem_write)(struct ax_pcie_ctrl *c, u64 offset, const void *buf,
+			 size_t len);
+	struct ax_pcie_msi *(*request_msi_handle)(struct ax_pcie_ctrl *c,
+						  interrupt_handler_t *handler,
+						  void *arg, u8 nr_vectors);
+	int (*release_msi_handle)(struct ax_pcie_ctrl *c, u64 address, u16 data);
 
 	/* EP function */
-	int (*set_msi)(u8 port, uint func_num, uint interrupt);
-	int (*ep_outbound)(u8 port, u8 pf, u64 host_addr, u64 size,
+	int (*set_msi)(struct ax_pcie_ctrl *c, uint func_num, uint interrupt);
+	int (*ep_outbound)(struct ax_pcie_ctrl *c, u8 pf, u64 host_addr, u64 size,
 			   u64 *axi_addr);
 };
 
-extern struct ax_pcie_ops pcie;
 
 /*
  * Common
  */
 static inline int ax_pcie_init(u8 port, u8 controller_mode, u8 speed)
 {
-	if (pcie.init == NULL)
-		return -ENOSYS;
-
-	return pcie.init(port, controller_mode, speed);
+	return AX_PCIE_CALL(port, init, controller_mode, speed);
 }
 
 static inline int ax_pcie_debug_print(u8 port)
 {
-	if (pcie.debug_print == NULL)
-		return -ENOSYS;
-
-	return pcie.debug_print(port);
+	return AX_PCIE_CALL(port, debug_print);
 }
 
 /*
@@ -99,19 +147,13 @@ static inline int ax_pcie_debug_print(u8 port)
 static inline int ax_pcie_cfg_read(int port, u8 bus, u8 dev, u8 func,
 				   u16 offset, u32 *val)
 {
-	if (pcie.cfg_read == NULL)
-		return -ENOSYS;
-
-	return pcie.cfg_read(port, bus, dev, func, offset, val);
+	return AX_PCIE_CALL(port, cfg_read, bus, dev, func, offset, val);
 }
 
 static inline int ax_pcie_cfg_write(int port, u8 bus, u8 dev, u8 func,
 				    u16 offset, u32 val)
 {
-	if (pcie.cfg_write == NULL)
-		return -ENOSYS;
-
-	return pcie.cfg_write(port, bus, dev, func, offset, val);
+	return AX_PCIE_CALL(port, cfg_write, bus, dev, func, offset, val);
 }
 
 /*
@@ -278,19 +320,13 @@ static inline int ax_pcie_cfg_write64(int port, u8 bus, u8 dev, u8 func,
 static inline int ax_pcie_mem_read(u8 port, u64 offset,
 				   void *buf, size_t len)
 {
-	if (pcie.mem_read == NULL)
-		return -ENOSYS;
-
-	return pcie.mem_read(port, offset, buf, len);
+	return AX_PCIE_CALL(port, mem_read, offset, buf, len);
 }
 
 static inline int ax_pcie_mem_write(u8 port, u64 offset,
 				    const void *buf, size_t len)
 {
-	if (pcie.mem_write == NULL)
-		return -ENOSYS;
-
-	return pcie.mem_write(port, offset, buf, len);
+	return AX_PCIE_CALL(port, mem_write, offset, buf, len);
 }
 
 /*
@@ -300,10 +336,7 @@ static inline int ax_pcie_get_regions(u8 port,
 				      struct ax_pci_region **regions,
 				      int *region_cnt)
 {
-	if (pcie.get_regions == NULL)
-		return -ENOSYS;
-
-	return pcie.get_regions(port, regions, region_cnt);
+	return AX_PCIE_CALL(port, get_regions, regions, region_cnt);
 }
 
 /*
@@ -314,10 +347,12 @@ static inline struct ax_pcie_msi *ax_pcie_request_msi_handle(u8 port,
                                                    void *arg, 
                                                    u8 nr_vectors)
 {
-	if (pcie.request_msi_handle == NULL)
+	struct ax_pcie_ctrl *c = ax_pcie_get(port);
+
+	if (!c || !c->desc->drv->ops->request_msi_handle)
 		return NULL;
 
-	return pcie.request_msi_handle(port, handler, arg, nr_vectors);
+	return c->desc->drv->ops->request_msi_handle(c, handler, arg, nr_vectors);
 }
 
 /*
@@ -326,10 +361,7 @@ static inline struct ax_pcie_msi *ax_pcie_request_msi_handle(u8 port,
  */
 static inline int ax_pcie_release_msi_handle(u8 port, u64 address, u16 data)
 {
-	if (pcie.release_msi_handle == NULL)
-		return -ENOSYS;
-
-	return pcie.release_msi_handle(port, address, data);
+	return AX_PCIE_CALL(port, release_msi_handle, address, data);
 }
 
 /*
@@ -337,10 +369,7 @@ static inline int ax_pcie_release_msi_handle(u8 port, u64 address, u16 data)
  */
 static inline int ax_pcie_set_msi(u8 port, uint func_num, uint interrupt)
 {
-	if (pcie.set_msi == NULL)
-		return -ENOSYS;
-
-	return pcie.set_msi(port, func_num, interrupt);
+	return AX_PCIE_CALL(port, set_msi, func_num, interrupt);
 }
 
 /*
@@ -352,10 +381,7 @@ static inline int ax_pcie_set_msi(u8 port, uint func_num, uint interrupt)
 static inline int ax_pcie_ep_outbound(u8 port, u8 pf, u64 host_addr,
 				      u64 size, u64 *axi_addr)
 {
-	if (pcie.ep_outbound == NULL)
-		return -ENOSYS;
-
-	return pcie.ep_outbound(port, pf, host_addr, size, axi_addr);
+	return AX_PCIE_CALL(port, ep_outbound, pf, host_addr, size, axi_addr);
 }
 
 

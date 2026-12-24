@@ -3,6 +3,7 @@
 #define __AX_USB_H
 
 #include <dm.h>
+#include <linker_lists.h>
 
 struct ax_usb_info {
 	char vendor[9];
@@ -27,10 +28,19 @@ int  ax_usb_init(u8 pcie_port);
  */
 int  ax_usb_init_mmio(ulong base, u64 dma_off);
 
-/*
- * Local xHCI port N: MMIO base = AX3000_CSR_BASE_ADRS_USB2P0_0 + port * SZ_1M.
- * mK: AX3000_CSR_BASE_ADRS_USB2_CTRL_0 + port * SZ_64K, port 0..1.
- */
+/* One local xHCI port, from the SoC map (data only) */
+struct ax_usb_host_desc {
+	uint id;
+	phys_addr_t base;	/* xHCI capability registers */
+	int irq;		/* 0: none / unknown */
+};
+
+#define AX_USB_HOST_DESC(_id, _base, _irq)				\
+	ll_entry_declare(struct ax_usb_host_desc, usb_host_##_id, ax_usb_host_desc) = { \
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+	}
+
+/* Local xHCI port @port from the SoC map; -ENODEV when it has none */
 int  ax_usb_init_port(u8 port);
 void ax_usb_stop(void);
 

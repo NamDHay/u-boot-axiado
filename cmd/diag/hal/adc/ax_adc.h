@@ -4,8 +4,13 @@
  * Nguyen Nam Huy hnnguyen@axiado.com
  */
 
-#ifndef __ADC_H
-#define __ADC_H
+#ifndef __AX_ADC_H
+#define __AX_ADC_H
+
+#include <linker_lists.h>
+#include <linux/errno.h>
+#include <linux/types.h>
+#include <stdbool.h>
 
 enum AX_ADC_ERR {
     AX_ADC_ERR_NONE          = 0x00,
@@ -38,65 +43,109 @@ static inline const char *ax_adc_err_str(int err)
 	}
 }
 
-struct ax_adc_ops {
-    int (*start_channel)(int channel);
-    int (*start_channels)(unsigned int channel_mask);
-    
-    int (*channel_data)(int channel, unsigned int *data);
-    int (*channels_data)(unsigned int channel_mask, unsigned int *data);
 
-    int (*stop)(void);
+#define AX_ADC_MAX	5
+
+struct ax_adc_ctrl;
+struct ax_adc_ops;
+
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_adc_driver {
+	const char *name;
+	const struct ax_adc_ops *ops;
+	size_t priv_size;			/* allocated per instance */
 };
 
-extern struct ax_adc_ops saradc;
+/* One per controller instance, from the SoC map (data only) */
+struct ax_adc_desc {
+	uint id;
+	phys_addr_t base;
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_adc_driver *drv;
+};
 
-static inline int ax_saradc_start_channel(int channel) {
-    if (saradc.start_channel == NULL) return -ENOSYS;
+/* Runtime instance */
+struct ax_adc_ctrl {
+	const struct ax_adc_desc *desc;
+	void __iomem *base;
+	void *priv;				/* vendor state */
+	bool probed;
+};
 
-    return saradc.start_channel(channel); 
+#define AX_ADC_DESC(_id, _base, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_adc_desc, adc_##_id, ax_adc_desc) = {	\
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
+
+struct ax_adc_ctrl *ax_adc_get(uint id);	/* NULL: no controller/driver */
+int ax_adc_list(void);				/* print id -> driver map */
+
+#define AX_ADC_CALL(id, op, ...)					\
+({								\
+	struct ax_adc_ctrl *__c = ax_adc_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
+
+/* Instances: the SAR ADC, then one per temperature sensor (PMON) */
+#define AX_ADC_SAR		0
+#define AX_ADC_TS(n)		(1 + (n))
+#define AX_TSADC_CHANNELS	4
+
+struct ax_adc_ops {
+    int (*probe)(struct ax_adc_ctrl *c);		/* once, on first use; optional */
+    int (*start_channel)(struct ax_adc_ctrl *c, int channel);
+    int (*start_channels)(struct ax_adc_ctrl *c, unsigned int channel_mask);
+
+    int (*channel_data)(struct ax_adc_ctrl *c, int channel, unsigned int *data);
+    int (*channels_data)(struct ax_adc_ctrl *c, unsigned int channel_mask, unsigned int *data);
+
+    int (*stop)(struct ax_adc_ctrl *c);
+};
+
+static inline int ax_saradc_start_channel(int channel)
+{ return AX_ADC_CALL(AX_ADC_SAR, start_channel, channel); }
+static inline int ax_saradc_start_channels(unsigned int channel_mask)
+{ return AX_ADC_CALL(AX_ADC_SAR, start_channels, channel_mask); }
+static inline int ax_saradc_channel_data(int channel, unsigned int *data)
+{ return AX_ADC_CALL(AX_ADC_SAR, channel_data, channel, data); }
+static inline int ax_saradc_channels_data(unsigned int channel_mask, unsigned int *data)
+{ return AX_ADC_CALL(AX_ADC_SAR, channels_data, channel_mask, data); }
+static inline int ax_saradc_stop(void)
+{ return AX_ADC_CALL(AX_ADC_SAR, stop); }
+
+/* TSADC: channel n is the temperature sensor instance AX_ADC_TS(n) */
+static inline int ax_tsadc_start_channel(int channel)
+{
+    if (channel < 0 || channel >= AX_TSADC_CHANNELS)
+        return -AX_ADC_ERR_CHANNEL;
+    return AX_ADC_CALL(AX_ADC_TS(channel), start_channel, channel);
 }
 
-static inline int ax_saradc_start_channels(unsigned int channel_mask) {
-    if (saradc.start_channels == NULL) return -ENOSYS;
-
-    return saradc.start_channels(channel_mask); 
+static inline int ax_tsadc_channel_data(int channel, unsigned int *data)
+{
+    if (channel < 0 || channel >= AX_TSADC_CHANNELS)
+        return -AX_ADC_ERR_CHANNEL;
+    return AX_ADC_CALL(AX_ADC_TS(channel), channel_data, channel, data);
 }
 
-static inline int ax_saradc_channel_data(int channel, unsigned int *data) {  
-    if (saradc.channel_data == NULL) return -ENOSYS;
+/* Stop every mapped sensor; unmapped ones are skipped */
+static inline int ax_tsadc_stop(void)
+{
+    int ch, ret = 0, r;
 
-    return saradc.channel_data(channel, data); 
+    for (ch = 0; ch < AX_TSADC_CHANNELS; ch++) {
+        r = AX_ADC_CALL(AX_ADC_TS(ch), stop);
+        if (r && r != -ENODEV)
+            ret = r;
+    }
+    return ret;
 }
 
-static inline int ax_saradc_channels_data(unsigned int channel_mask, unsigned int *data) {  
-    if (saradc.channels_data == NULL) return -ENOSYS;
-
-    return saradc.channels_data(channel_mask, data); 
-}
-
-static inline int ax_saradc_stop(void) {
-    if (saradc.stop == NULL) return -ENOSYS;
-
-    return saradc.stop(); 
-}
-
-extern struct ax_adc_ops tsadc;
-
-static inline int ax_tsadc_start_channel(int channel) {
-    if (tsadc.start_channel == NULL) return -ENOSYS;
-
-    return tsadc.start_channel(channel);
-}
-
-static inline int ax_tsadc_channel_data(int channel, unsigned int *data) {
-    if (tsadc.channel_data == NULL) return -ENOSYS;
-
-    return tsadc.channel_data(channel, data);
-}
-
-static inline int ax_tsadc_stop(void) {
-    if (tsadc.stop == NULL) return -ENOSYS;
-
-    return tsadc.stop();
-}
-#endif /* __ADC_H */
+#endif /* __AX_ADC_H */

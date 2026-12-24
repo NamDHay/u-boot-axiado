@@ -104,7 +104,8 @@ int axiado_pcie_dma_xfer(struct axiado_pcie *pcie,
 			 enum axiado_pcie_port_num port,
 			 struct axiado_pcie_dma_request *dma_request);
 
-int axiado_pcie_trigger_msi(u8 port,
+struct ax_pcie_ctrl;
+int axiado_pcie_trigger_msi(struct ax_pcie_ctrl *c,
 			    uint pf_num,
 			    uint vector_no);
 

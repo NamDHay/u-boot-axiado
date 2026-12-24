@@ -10,6 +10,7 @@
 #ifndef __AX_USB_DEV_H__
 #define __AX_USB_DEV_H__
 
+#include <linker_lists.h>
 #include <linux/types.h>
 #include <linux/usb/ch9.h>
 
@@ -121,14 +122,47 @@ struct ax_usb_dev_ops {
 	int  (*ep_halt)(struct ax_usb_dev *udev, u8 ep_addr, int halt);
 };
 
+struct ax_usb_dev_driver;
+
 struct ax_usb_dev {
 	const struct ax_usb_dev_ops *ops;
 	void *priv;		/* backend private data */
+	const struct ax_usb_dev_driver *drv;	/* set by ax_usb_dev_create() */
 };
 
-/* Corigine (CRG) backend, crg_udc_bm.c */
-struct ax_usb_dev *crg_udc_bm_create(void __iomem *base,
+/* Controller backend: builds one ax_usb_dev on a mapped register block */
+struct ax_usb_dev_driver {
+	const char *name;
+	size_t reg_size;			/* bytes to map at the base */
+	struct ax_usb_dev *(*create)(void __iomem *base,
 				     enum usb_device_speed max_speed);
-void crg_udc_bm_destroy(struct ax_usb_dev *udev);
+	void (*destroy)(struct ax_usb_dev *udev);
+};
+
+/* One per device controller, from the SoC map (data only) */
+struct ax_usb_dev_desc {
+	uint id;
+	phys_addr_t base;			/* 0: not fixed, give it to create() */
+	int irq;				/* 0: none / unknown */
+	enum usb_device_speed max_speed;
+	const struct ax_usb_dev_driver *drv;
+};
+
+#define AX_USB_DEV_DESC(_id, _base, _irq, _speed, _drv)			\
+	ll_entry_declare(struct ax_usb_dev_desc, usb_dev_##_id, ax_usb_dev_desc) = { \
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+		.max_speed = (_speed), .drv = (_drv),			\
+	}
+
+/*
+ * Create the controller @id. @base overrides the map when non-zero, @speed
+ * when not USB_SPEED_UNKNOWN. NULL when @id is unmapped or creation fails.
+ */
+struct ax_usb_dev *ax_usb_dev_create(uint id, phys_addr_t base,
+				     enum usb_device_speed speed);
+void ax_usb_dev_destroy(struct ax_usb_dev *udev);
+
+/* Corigine (CRG) backend, crg_udc.c */
+extern const struct ax_usb_dev_driver crg_udc_driver;
 
 #endif /* __AX_USB_DEV_H__ */

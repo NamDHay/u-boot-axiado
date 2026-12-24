@@ -80,12 +80,18 @@ struct axiado_ltpi {
     void __iomem *uart1_base;         /**< LTPI_UART1 channel base address (Note: Not TCU_UART1) */
 };
 
-static struct axiado_ltpi ltpi_base = {
-    .csr = (void __iomem *)AX3000_CSR_BASE_ADRS_DSUB_LTPI,
-    .ctrl_base = (void __iomem *)AX3000_CSR_OFFSET_ADRS_LTPI_CNTRL,
-    .tx_phy_base = (void __iomem *)AX3000_CSR_OFFSET_ADRS_LTPI_TX_PHY,
-    .rx_phy_base = (void __iomem *)AX3000_CSR_OFFSET_ADRS_LTPI_RX_PHY,
-};
+/* Sub-block bases are fixed offsets from the LTPI base given by the SoC map */
+static int axiado_ltpi_probe(struct ax_ltpi_ctrl *c)
+{
+    struct axiado_ltpi *ltpi = c->priv;
+
+    ltpi->csr = c->base;
+    ltpi->ctrl_base = c->base + (AX3000_CSR_OFFSET_ADRS_LTPI_CNTRL - AX3000_CSR_BASE_ADRS_DSUB_LTPI);
+    ltpi->tx_phy_base = c->base + (AX3000_CSR_OFFSET_ADRS_LTPI_TX_PHY - AX3000_CSR_BASE_ADRS_DSUB_LTPI);
+    ltpi->rx_phy_base = c->base + (AX3000_CSR_OFFSET_ADRS_LTPI_RX_PHY - AX3000_CSR_BASE_ADRS_DSUB_LTPI);
+
+    return 0;
+}
 
 static inline void axiado_ltpi_write32(void __iomem *base, u32 offset, u32 val)
 {
@@ -97,9 +103,9 @@ static inline u32 axiado_ltpi_read32(void __iomem *base, u32 offset)
     return readl((void __iomem *)(base + offset));
 }
 
-static int ltpi_gpio_set_value(unsigned pin, unsigned value) 
+static int ltpi_gpio_set_value(struct ax_ltpi_ctrl *c, unsigned pin, unsigned value)
 {
-    struct axiado_ltpi *ltpi = &ltpi_base;
+    struct axiado_ltpi *ltpi = c->priv;
     u32 bank_val;
     int lines;
 
@@ -121,9 +127,9 @@ static int ltpi_gpio_set_value(unsigned pin, unsigned value)
     return 0;
 }
 
-static int ltpi_gpio_get_value(unsigned pin)
+static int ltpi_gpio_get_value(struct ax_ltpi_ctrl *c, unsigned pin)
 {
-    struct axiado_ltpi *ltpi = &ltpi_base;
+    struct axiado_ltpi *ltpi = c->priv;
     unsigned int rel_offset;
     u32 bank_val;
     int lines;
@@ -308,9 +314,9 @@ static int ltpi_controller_init(struct axiado_ltpi *ltpi)
     return 0;
 }
 
-static int ltpi_init(void)
+static int ltpi_init(struct ax_ltpi_ctrl *c)
 {
-    struct axiado_ltpi *ltpi = &ltpi_base;
+    struct axiado_ltpi *ltpi = c->priv;
     int ret;
 
     ret = ltpi_phy_init(ltpi);
@@ -561,9 +567,9 @@ static void clk_freq_change(struct axiado_ltpi *ltpi, uint32_t clk_frq)
     }
 }
 
-static void ltpi_reset(void)
+static int ltpi_reset(struct ax_ltpi_ctrl *c)
 {
-    struct axiado_ltpi *ltpi = &ltpi_base;
+    struct axiado_ltpi *ltpi = c->priv;
     uint32_t reg;
 
     /* Trigger LTPI reset software */
@@ -589,6 +595,8 @@ static void ltpi_reset(void)
             0x64); // ltpi_control_status_reg1
     reg &= ~(0x1 << 0x0);
     axiado_ltpi_write32(ltpi->ctrl_base, 0x64, reg);
+
+    return 0;
 }
 
 static int ltpi_wait_for_linkup(struct axiado_ltpi *ltpi, uint32_t timeout)
@@ -659,10 +667,10 @@ static int ltpi_wait_for_link_aligned(struct axiado_ltpi *ltpi, uint32_t timeout
     return -ETIMEDOUT;
 }
 
-static int ltpi_link_up(u32 timeout)
+static int ltpi_link_up(struct ax_ltpi_ctrl *c, u32 timeout)
 {
     int ret;
-    struct axiado_ltpi *ltpi = &ltpi_base;
+    struct axiado_ltpi *ltpi = c->priv;
 
     ret = ltpi_wait_for_link_aligned(ltpi, timeout);
     if (ret) {
@@ -670,13 +678,13 @@ static int ltpi_link_up(u32 timeout)
     }
 
     /* Wait for link up */
-    ret = ltpi_wait_for_linkup(&ltpi_base, timeout);
+    ret = ltpi_wait_for_linkup(ltpi, timeout);
     if (ret) {
         return ret;
     }
 
     /* Clear error flags */
-    ret = ltpi_clear_error_flag(&ltpi_base);
+    ret = ltpi_clear_error_flag(ltpi);
     if (ret) {
         printf("Cannot clear error flags\n");
         return ret;
@@ -685,12 +693,17 @@ static int ltpi_link_up(u32 timeout)
     return 0;
 }
 
-struct ax_ltpi_ops ltpi = {
+static const struct ax_ltpi_ops axiado_ltpi_ops = {
+    .probe = axiado_ltpi_probe,
     .init = ltpi_init,
     .reset = ltpi_reset,
     .check_link = ltpi_link_up,
-    .gpio = {
-        .set_value = ltpi_gpio_set_value,
-        .get_value = ltpi_gpio_get_value,
-    },
+    .gpio_set_value = ltpi_gpio_set_value,
+    .gpio_get_value = ltpi_gpio_get_value,
+};
+
+const struct ax_ltpi_driver axiado_ltpi_driver = {
+    .name = "axiado-ltpi",
+    .ops = &axiado_ltpi_ops,
+    .priv_size = sizeof(struct axiado_ltpi),
 };

@@ -189,4 +189,4 @@ ASSERT(_end % 8 == 0, "_end must be 8-byte aligned for device tree");
 ASSERT(_end + 0x5000 + 0x8000 <=
        CFG_SYS_SDRAM_BASE + CFG_SYS_SDRAM_SIZE - 0x10000 -
        CONFIG_SYS_MALLOC_LEN - CONFIG_ENV_SIZE - 0x4000,
-       "mk: U-Boot image too big for the 2 MiB OCM, reduce features or SYS_MALLOC_LEN");
+       "mk: U-Boot image too big for the OCM (2 MiB - 8 KiB), reduce features or SYS_MALLOC_LEN");

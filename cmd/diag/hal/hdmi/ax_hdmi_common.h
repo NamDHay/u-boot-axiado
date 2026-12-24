@@ -9,9 +9,11 @@
 #ifndef __AX_HDMI_COMMON_H
 #define __AX_HDMI_COMMON_H
 
+#include <linker_lists.h>
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/types.h>
+#include <stdbool.h>
 
 /*
  * Types shared by the three HDMI pipeline layers:
@@ -59,19 +61,5 @@ struct ax_hdmi_mode {
     enum ax_hdmi_color_format format;
     enum ax_hdmi_color_depth depth;
 };
-
-/*
- * Call an op of an ops structure; -ENOSYS when the layer has no driver
- * or the driver does not implement that op.
- */
-#define AX_HDMI_CALL(_ops, _func, ...)                  \
-    ({                                                  \
-        int __ret;                                      \
-        if ((_ops)._func == NULL)                       \
-            __ret = -ENOSYS;                            \
-        else                                            \
-            __ret = (_ops)._func(__VA_ARGS__);          \
-        __ret;                                          \
-    })
 
 #endif /* __AX_HDMI_COMMON_H */

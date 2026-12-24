@@ -108,14 +108,15 @@ int ax_usb_init_mmio(ulong base, u64 dma_off)
 
 int ax_usb_init_port(u8 port)
 {
-#if defined(CONFIG_TARGET_MK)
-	/* USB2 CTRL_0, CTRL_1: 64 KiB each, back to back */
-	if (port > 1)
-		return -EINVAL;
-	return ax_usb_init_mmio(AX3000_CSR_BASE_ADRS_USB2_CTRL_0 + (ulong)port * SZ_64K, 0);
-#else
-	return ax_usb_init_mmio(AX3000_CSR_BASE_ADRS_USB2P0_0 + (ulong)port * SZ_1M, 0);
-#endif
+	const struct ax_usb_host_desc *d =
+		ll_entry_start(struct ax_usb_host_desc, ax_usb_host_desc);
+	int i, n = ll_entry_count(struct ax_usb_host_desc, ax_usb_host_desc);
+
+	for (i = 0; i < n; i++, d++)
+		if (d->id == port)
+			return ax_usb_init_mmio(d->base, 0);
+
+	return -ENODEV;
 }
 
 void ax_usb_stop(void)

@@ -13,6 +13,42 @@ config AXIADO_HCP_ETH
 	help
 	  This config support for the Axiado HCP Ethernet MAC/MDIO (diag HAL).
 
+choice
+	prompt "HCP packet path"
+	depends on AXIADO_HCP_ETH
+	default AXIADO_HCP_DATAPATH_HFIFO
+	help
+	  How frames get between the CPU and an HCP MAC. Only one can be used.
+
+config AXIADO_HCP_DATAPATH_HFIFO
+	bool "SHIM host FIFO"
+	help
+	  The CPU reads and writes each frame word by word through the SHIM
+	  RX/TX packet FIFO registers; RX is signalled by an interrupt.
+	  No EIP-197 firmware is built in.
+
+config AXIADO_HCP_DATAPATH_EIP
+	bool "EIP-197 rings"
+	help
+	  Frames go through the EIP-197 command and result descriptor rings
+	  (polled, plain bypass, no IPsec). Includes the EIP-197 firmware.
+
+endchoice
+
+config AXIADO_HCP_EIP_IRQ
+	bool "EIP-197 ring RX interrupt"
+	depends on AXIADO_HCP_DATAPATH_EIP
+	default n
+	help
+	  Wake the receive wait from the EIP-197 ring 0 interrupt instead of
+	  polling the result ring. Off by default: on the AX3000 board it cut
+	  iperf from 342 to 46 Mbit/s (see "ax_net dump status" irq counters).
+
+config DWC_EQOS_ETH
+	bool "Designware Ethernet QoS (EQOS) support"
+	help
+	  This config support for the Designware Ethernet QoS MAC/MDIO (diag HAL).
+
 config CDNS_GPIO
 	bool "Cadence GPIO support"
 	help

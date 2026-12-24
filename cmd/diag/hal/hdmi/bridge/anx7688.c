@@ -113,52 +113,55 @@ static const u8 anx7688_addr[ANX7688_NUM_CLIENTS] = {
 #define ANX7688_CFG_ENABLE_ON_INIT  BIT(0)  /* enable the output in init() */
 
 /* Set by init(); the other ops fail with an INIT error until then */
-static struct ax_i2c_client anx7688_client[ANX7688_NUM_CLIENTS];
-static struct ax_hdmi_bridge_priv anx7688_pins;
-static bool anx7688_ready;
+/* Per-instance state (the driver keeps none of its own) */
+struct anx7688_priv {
+    struct ax_i2c_client client[ANX7688_NUM_CLIENTS];
+    struct ax_hdmi_bridge_priv pins;
+    bool ready;
+};
 
 /* The I2C and the I3C HAL number their error codes differently */
-static int anx7688_err(int i2c_err, int i3c_err)
+static int anx7688_err(struct anx7688_priv *p, int i2c_err, int i3c_err)
 {
-    return anx7688_client[0].type == AX_CLIENT_BUS_I3C ? -i3c_err : -i2c_err;
+    return p->client[0].type == AX_CLIENT_BUS_I3C ? -i3c_err : -i2c_err;
 }
 
-static const char *anx7688_err_str(int err)
+static const char *anx7688_err_str(struct anx7688_priv *p, int err)
 {
-    return ax_i2c_client_err_str(&anx7688_client[0], err);
+    return ax_i2c_client_err_str(&p->client[0], err);
 }
 
-static int anx7688_read(enum anx7688_client_id id, uint reg, u8 *val)
+static int anx7688_read(struct anx7688_priv *p, enum anx7688_client_id id, uint reg, u8 *val)
 {
-    return ax_i2c_client_read(&anx7688_client[id], reg, 1, val);
+    return ax_i2c_client_read(&p->client[id], reg, 1, val);
 }
 
-static int anx7688_write(enum anx7688_client_id id, uint reg, u8 val)
+static int anx7688_write(struct anx7688_priv *p, enum anx7688_client_id id, uint reg, u8 val)
 {
-    return ax_i2c_client_write(&anx7688_client[id], reg, 1, &val);
+    return ax_i2c_client_write(&p->client[id], reg, 1, &val);
 }
 
-static int anx7688_update_bits(enum anx7688_client_id id, uint reg, u8 mask,
+static int anx7688_update_bits(struct anx7688_priv *p, enum anx7688_client_id id, uint reg, u8 mask,
                                u8 set)
 {
     u8 val;
     int ret;
 
-    ret = anx7688_read(id, reg, &val);
+    ret = anx7688_read(p, id, reg, &val);
     if (ret)
         return ret;
 
     val = (val & ~mask) | (set & mask);
-    return anx7688_write(id, reg, val);
+    return anx7688_write(p, id, reg, val);
 }
 
 /* Register value (0..255), or a negative bus error */
-static int anx7688_read_op(enum anx7688_client_id id, uint reg)
+static int anx7688_read_op(struct anx7688_priv *p, enum anx7688_client_id id, uint reg)
 {
     u8 val;
     int ret;
 
-    ret = anx7688_read(id, reg, &val);
+    ret = anx7688_read(p, id, reg, &val);
 
     return ret ? ret : val;
 }
@@ -166,20 +169,20 @@ static int anx7688_read_op(enum anx7688_client_id id, uint reg)
 /*
  * Poll @reg until (value & @mask) == @want. Bus errors count as "not yet".
  */
-static int anx7688_wait_reg(enum anx7688_client_id id, uint reg, u8 mask,
+static int anx7688_wait_reg(struct anx7688_priv *p, enum anx7688_client_id id, uint reg, u8 mask,
                             u8 want, u32 timeout_ms, const char *name)
 {
     int ret, rc;
 
     ret = read_poll_timeout(anx7688_read_op, rc,
                             rc >= 0 && (rc & mask) == want,
-                            ANX7688_FW_POLL_US, timeout_ms * 1000, id, reg);
+                            ANX7688_FW_POLL_US, timeout_ms * 1000, p, id, reg);
     if (!ret)
         return 0;
 
     if (rc < 0)
         printf("ANX7688: %s (0x%02x:0x%02x) read failed: %s (%d)\n", name,
-               anx7688_addr[id] << 1, reg, anx7688_err_str(rc), rc);
+               anx7688_addr[id] << 1, reg, anx7688_err_str(p, rc), rc);
     else
         printf("ANX7688: %s (0x%02x:0x%02x) = 0x%02x, expected 0x%02x (mask 0x%02x)\n",
                name, anx7688_addr[id] << 1, reg, rc, want, mask);
@@ -189,7 +192,7 @@ static int anx7688_wait_reg(enum anx7688_client_id id, uint reg, u8 mask,
 
 /* ---- Pins and power -------------------------------------------------- */
 
-static int anx7688_setup_out_pin(u8 pin, int value, const char *name)
+static int anx7688_setup_out_pin(struct anx7688_priv *p, u8 pin, int value, const char *name)
 {
     int ret;
 
@@ -204,66 +207,66 @@ static int anx7688_setup_out_pin(u8 pin, int value, const char *name)
     return ret;
 }
 
-static bool anx7688_has_hpd_pin(void)
+static bool anx7688_has_hpd_pin(struct anx7688_priv *p)
 {
-    return anx7688_pins.hotplug_pin != AX_BRIDGE_PIN_NONE;
+    return p->pins.hotplug_pin != AX_BRIDGE_PIN_NONE;
 }
 
 /*
  * POWER_EN and RESET_N as outputs holding the chip off; HDMI_HPD (when
  * wired) as input
  */
-static int anx7688_setup_pins(void)
+static int anx7688_setup_pins(struct anx7688_priv *p)
 {
     int ret;
 
-    ret = anx7688_setup_out_pin(anx7688_pins.reset_pin,
+    ret = anx7688_setup_out_pin(p, p->pins.reset_pin,
                                 ANX7688_RESET_PIN_ASSERT, "RESET_N");
     if (ret)
         return ret;
 
-    ret = anx7688_setup_out_pin(anx7688_pins.sleep_pin,
+    ret = anx7688_setup_out_pin(p, p->pins.sleep_pin,
                                 !ANX7688_POWER_EN_ON, "POWER_EN");
-    if (ret || !anx7688_has_hpd_pin())
+    if (ret || !anx7688_has_hpd_pin(p))
         return ret;
 
-    ret = ax_gpio_request(anx7688_pins.hotplug_pin, "gpio");
+    ret = ax_gpio_request(p->pins.hotplug_pin, "gpio");
     if (!ret)
-        ret = ax_gpio_set_direction(anx7688_pins.hotplug_pin,
+        ret = ax_gpio_set_direction(p->pins.hotplug_pin,
                                     ANX7688_GPIO_DIR_IN);
     if (ret)
         printf("ANX7688: HDMI_HPD GPIO %u setup failed (%d)\n",
-               anx7688_pins.hotplug_pin, ret);
+               p->pins.hotplug_pin, ret);
 
     return ret;
 }
 
 /* PG 8.1: RESET_N low, then POWER_EN low */
-static int anx7688_power_off(void)
+static int anx7688_power_off(struct anx7688_priv *p)
 {
     int ret;
 
-    ret = ax_gpio_set_value(anx7688_pins.reset_pin, ANX7688_RESET_PIN_ASSERT);
+    ret = ax_gpio_set_value(p->pins.reset_pin, ANX7688_RESET_PIN_ASSERT);
     if (ret)
         return ret;
 
     mdelay(ANX7688_RESET_TO_PWR_MS);
 
-    return ax_gpio_set_value(anx7688_pins.sleep_pin, !ANX7688_POWER_EN_ON);
+    return ax_gpio_set_value(p->pins.sleep_pin, !ANX7688_POWER_EN_ON);
 }
 
 /* DS 5.9.2: POWER_EN high, more than 10 ms later RESET_N high */
-static int anx7688_power_on(void)
+static int anx7688_power_on(struct anx7688_priv *p)
 {
     int ret;
 
-    ret = ax_gpio_set_value(anx7688_pins.sleep_pin, ANX7688_POWER_EN_ON);
+    ret = ax_gpio_set_value(p->pins.sleep_pin, ANX7688_POWER_EN_ON);
     if (ret)
         return ret;
 
     mdelay(ANX7688_PWR_TO_RESET_MS);
 
-    return ax_gpio_set_value(anx7688_pins.reset_pin,
+    return ax_gpio_set_value(p->pins.reset_pin,
                              !ANX7688_RESET_PIN_ASSERT);
 }
 
@@ -271,18 +274,18 @@ static int anx7688_power_on(void)
  * Hot-plug state: 0 / 1, or a negative error. From the HDMI_HPD pin when it
  * is wired, else from the display status register value @disp.
  */
-static int anx7688_hpd_state(u8 disp)
+static int anx7688_hpd_state(struct anx7688_priv *p, u8 disp)
 {
     int val;
 
-    if (!anx7688_has_hpd_pin())
+    if (!anx7688_has_hpd_pin(p))
         return !!(disp & ANX7688_DISP_HDMI_HPD);
 
-    val = ax_gpio_get_value(anx7688_pins.hotplug_pin);
+    val = ax_gpio_get_value(p->pins.hotplug_pin);
 
     if (val < 0) {
         printf("ANX7688: HDMI_HPD GPIO %u read failed (%d)\n",
-               anx7688_pins.hotplug_pin, val);
+               p->pins.hotplug_pin, val);
         return val;
     }
 
@@ -291,9 +294,9 @@ static int anx7688_hpd_state(u8 disp)
 
 /* ---- Chip bring-up --------------------------------------------------- */
 
-static int anx7688_pd_disable_op(void)
+static int anx7688_pd_disable_op(struct anx7688_priv *p)
 {
-    return anx7688_write(ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
+    return anx7688_write(p, ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
                          ANX7688_DISP_CTRL_PD_DIS);
 }
 
@@ -302,56 +305,56 @@ static int anx7688_pd_disable_op(void)
  * the CC1 connection). It is retried until the chip answers, so it is also
  * the test for a chip on the bus.
  */
-static int anx7688_pd_disable(void)
+static int anx7688_pd_disable(struct anx7688_priv *p)
 {
     int ret, rc;
 
     ret = read_poll_timeout(anx7688_pd_disable_op, rc, rc == 0,
                             ANX7688_READY_POLL_US,
-                            ANX7688_READY_TIMEOUT_MS * 1000);
+                            ANX7688_READY_TIMEOUT_MS * 1000, p);
     if (ret)
         printf("ANX7688: no answer on %s bus %u addr 0x%02x: %s (%d)\n",
-               anx7688_client[0].type == AX_CLIENT_BUS_I3C ? "I3C" : "I2C",
-               anx7688_client[ANX7688_TCPC].bus, anx7688_addr[ANX7688_TCPC],
-               anx7688_err_str(rc), rc);
+               p->client[0].type == AX_CLIENT_BUS_I3C ? "I3C" : "I2C",
+               p->client[ANX7688_TCPC].bus, anx7688_addr[ANX7688_TCPC],
+               anx7688_err_str(p, rc), rc);
 
     return ret;
 }
 
-static int anx7688_read_id(uint reg_l, uint reg_h, u16 *id)
+static int anx7688_read_id(struct anx7688_priv *p, uint reg_l, uint reg_h, u16 *id)
 {
     u8 lo, hi;
     int ret;
 
-    ret = anx7688_read(ANX7688_DP, reg_l, &lo);
+    ret = anx7688_read(p, ANX7688_DP, reg_l, &lo);
     if (!ret)
-        ret = anx7688_read(ANX7688_DP, reg_h, &hi);
+        ret = anx7688_read(p, ANX7688_DP, reg_h, &hi);
     if (!ret)
         *id = (hi << 8) | lo;
 
     return ret;
 }
 
-static int anx7688_check_chip_id(void)
+static int anx7688_check_chip_id(struct anx7688_priv *p)
 {
     u16 vendor, device;
     int ret;
 
-    ret = anx7688_read_id(ANX7688_REG_VENDOR_ID_L, ANX7688_REG_VENDOR_ID_H,
+    ret = anx7688_read_id(p, ANX7688_REG_VENDOR_ID_L, ANX7688_REG_VENDOR_ID_H,
                           &vendor);
     if (!ret)
-        ret = anx7688_read_id(ANX7688_REG_DEVICE_ID_L,
+        ret = anx7688_read_id(p, ANX7688_REG_DEVICE_ID_L,
                               ANX7688_REG_DEVICE_ID_H, &device);
     if (ret) {
         printf("ANX7688: chip ID read failed: %s (%d)\n",
-               anx7688_err_str(ret), ret);
+               anx7688_err_str(p, ret), ret);
         return ret;
     }
 
     if (vendor != ANX7688_VENDOR_ID || device != ANX7688_DEVICE_ID) {
         printf("ANX7688: vendor 0x%04x device 0x%04x, expected 0x%04x 0x%04x\n",
                vendor, device, ANX7688_VENDOR_ID, ANX7688_DEVICE_ID);
-        return anx7688_err(AX_I2C_ERR_DATA_MISMATCH,
+        return anx7688_err(p, AX_I2C_ERR_DATA_MISMATCH,
                            AX_I3C_ERR_DATA_MISMATCH);
     }
 
@@ -362,12 +365,12 @@ static int anx7688_check_chip_id(void)
  * Init flow from 7678_init.c (ohio_hardware_power_ctrl), run right after
  * POWER_EN and RESET_N go high
  */
-static int anx7688_fw_start(void)
+static int anx7688_fw_start(struct anx7688_priv *p)
 {
     u8 ver_h = 0, ver_l = 0;
     int ret;
 
-    ret = anx7688_pd_disable();
+    ret = anx7688_pd_disable(p);
     if (ret)
         return ret;
 
@@ -377,17 +380,17 @@ static int anx7688_fw_start(void)
      * The firmware sets GPIO10 to UART; give it back as DP_HPD. Without
      * this the chip does not see the DP sink hot-plug (0x70:0x82 bit 6).
      */
-    ret = anx7688_wait_reg(ANX7688_DP, ANX7688_REG_GPIO10_FUNC, 0xff,
+    ret = anx7688_wait_reg(p, ANX7688_DP, ANX7688_REG_GPIO10_FUNC, 0xff,
                            ANX7688_GPIO10_UART, ANX7688_GPIO10_TIMEOUT_MS,
                            "GPIO10 function");
     if (ret)
         return ret;
 
-    ret = anx7688_write(ANX7688_DP, ANX7688_REG_GPIO10_FUNC,
+    ret = anx7688_write(p, ANX7688_DP, ANX7688_REG_GPIO10_FUNC,
                         ANX7688_GPIO10_DP_HPD);
     if (ret) {
         printf("ANX7688: GPIO10 function write failed: %s (%d)\n",
-               anx7688_err_str(ret), ret);
+               anx7688_err_str(p, ret), ret);
         return ret;
     }
 
@@ -396,43 +399,43 @@ static int anx7688_fw_start(void)
      * times out. With Power Delivery disabled 0x1a stays 0 on the board, so
      * the driver checks that the boot and display firmware are loaded.
      */
-    ret = anx7688_wait_reg(ANX7688_DP, ANX7688_REG_LOAD_STATUS0,
+    ret = anx7688_wait_reg(p, ANX7688_DP, ANX7688_REG_LOAD_STATUS0,
                            ANX7688_LOAD_READY, ANX7688_LOAD_READY,
                            ANX7688_FW_LOAD_TIMEOUT_MS, "firmware load status");
     if (ret)
         return ret;
 
-    ret = anx7688_check_chip_id();
+    ret = anx7688_check_chip_id(p);
     if (ret)
         return ret;
 
-    if (!anx7688_read(ANX7688_TCPC, ANX7688_REG_DISP_FW_VER_H, &ver_h) &&
-        !anx7688_read(ANX7688_TCPC, ANX7688_REG_DISP_FW_VER_L, &ver_l))
+    if (!anx7688_read(p, ANX7688_TCPC, ANX7688_REG_DISP_FW_VER_H, &ver_h) &&
+        !anx7688_read(p, ANX7688_TCPC, ANX7688_REG_DISP_FW_VER_L, &ver_l))
         printf("ANX7688: display firmware %02x.%02x\n", ver_h, ver_l);
 
     return 0;
 }
 
 /* Power-cycle the chip and bring its firmware up */
-static int anx7688_hw_init(void)
+static int anx7688_hw_init(struct anx7688_priv *p)
 {
     int ret;
 
-    ret = anx7688_power_off();
+    ret = anx7688_power_off(p);
     if (!ret) {
         mdelay(ANX7688_POWER_OFF_MS);
-        ret = anx7688_power_on();
+        ret = anx7688_power_on(p);
     }
     if (ret) {
         printf("ANX7688: power sequence failed (%d)\n", ret);
         return ret;
     }
 
-    return anx7688_fw_start();
+    return anx7688_fw_start(p);
 }
 
 /* Bring the bus up and give every chip address a client (and I3C slot) */
-static int anx7688_setup_clients(const struct ax_i2c_client *base)
+static int anx7688_setup_clients(struct anx7688_priv *p, const struct ax_i2c_client *base)
 {
     u8 slot = base->i3c_slot ? base->i3c_slot : AX_I3C_DEFAULT_SLOT;
     int i, ret;
@@ -441,29 +444,30 @@ static int anx7688_setup_clients(const struct ax_i2c_client *base)
         return -AX_I3C_ERR_INVALID_PARAM;
 
     for (i = 0; i < ANX7688_NUM_CLIENTS; i++) {
-        anx7688_client[i] = *base;
-        anx7688_client[i].addr = anx7688_addr[i];
-        anx7688_client[i].i3c_slot = slot - i;
+        p->client[i] = *base;
+        p->client[i].addr = anx7688_addr[i];
+        p->client[i].i3c_slot = slot - i;
     }
 
     /* I2C: sets the speed. I3C: inits the bus and attaches the first slot. */
-    ret = ax_i2c_client_init(&anx7688_client[0]);
+    ret = ax_i2c_client_init(&p->client[0]);
     if (ret || base->type != AX_CLIENT_BUS_I3C)
         return ret;
 
     /* ax_i2c_client_init() would re-init the bus, so attach the rest here */
     for (i = 1; i < ANX7688_NUM_CLIENTS && !ret; i++)
-        ret = ax_i3c_attach_dev(ax_i3c_get_bus(anx7688_client[i].bus),
-                                anx7688_client[i].addr,
-                                anx7688_client[i].i3c_slot);
+        ret = ax_i3c_attach_dev(ax_i3c_get_bus(p->client[i].bus),
+                                p->client[i].addr,
+                                p->client[i].i3c_slot);
 
     return ret;
 }
 
 /* ---- Bridge ops ------------------------------------------------------ */
 
-static int anx7688_init(const struct ax_hdmi_bridge_dev *dev)
+static int anx7688_init(struct ax_hdmi_bridge_ctrl *c, const struct ax_hdmi_bridge_dev *dev)
 {
+    struct anx7688_priv *p = c->priv;
     int ret;
 
     if (!dev || !dev->client)
@@ -474,100 +478,105 @@ static int anx7688_init(const struct ax_hdmi_bridge_dev *dev)
         return -EINVAL;
     }
 
-    anx7688_ready = false;
-    anx7688_pins = *(const struct ax_hdmi_bridge_priv *)dev->priv;
+    p->ready = false;
+    p->pins = *(const struct ax_hdmi_bridge_priv *)dev->priv;
 
-    ret = anx7688_setup_pins();
+    ret = anx7688_setup_pins(p);
     if (ret)
         return ret;
 
-    ret = anx7688_setup_clients(dev->client);
+    ret = anx7688_setup_clients(p, dev->client);
     if (ret) {
         printf("ANX7688: bus %u init failed: %s (%d)\n", dev->client->bus,
-               anx7688_err_str(ret), ret);
+               anx7688_err_str(p, ret), ret);
         return ret;
     }
 
-    ret = anx7688_hw_init();
+    ret = anx7688_hw_init(p);
     if (ret)
         return ret;
 
-    anx7688_ready = true;
+    p->ready = true;
 
     return 0;
 }
 
-static int anx7688_deinit(void)
+static int anx7688_deinit(struct ax_hdmi_bridge_ctrl *c)
 {
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    struct anx7688_priv *p = c->priv;
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
-    anx7688_ready = false;
+    p->ready = false;
 
-    return anx7688_power_off();
+    return anx7688_power_off(p);
 }
 
 /* The chip has no soft reset: power-cycle it and bring the firmware up */
-static int anx7688_reset(void)
+static int anx7688_reset(struct ax_hdmi_bridge_ctrl *c)
 {
+    struct anx7688_priv *p = c->priv;
     int ret;
 
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
     /*
      * Set the bus up again: on I3C another user of the bus (ax_i3c CLI) may
      * have taken the device slots since init()
      */
-    ret = anx7688_setup_clients(&anx7688_client[0]);
+    ret = anx7688_setup_clients(p, &p->client[0]);
     if (ret)
         printf("ANX7688: bus %u init failed: %s (%d)\n",
-               anx7688_client[0].bus, anx7688_err_str(ret), ret);
+               p->client[0].bus, anx7688_err_str(p, ret), ret);
     else
-        ret = anx7688_hw_init();
+        ret = anx7688_hw_init(p);
     if (ret)
-        anx7688_ready = false;
+        p->ready = false;
 
     return ret;
 }
 
-static int anx7688_enable(void)
+static int anx7688_enable(struct ax_hdmi_bridge_ctrl *c)
 {
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    struct anx7688_priv *p = c->priv;
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
-    return anx7688_update_bits(ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
+    return anx7688_update_bits(p, ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
                                ANX7688_DISP_CTRL_DP_DIS, 0);
 }
 
-static int anx7688_disable(void)
+static int anx7688_disable(struct ax_hdmi_bridge_ctrl *c)
 {
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    struct anx7688_priv *p = c->priv;
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
-    return anx7688_update_bits(ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
+    return anx7688_update_bits(p, ANX7688_TCPC, ANX7688_REG_DISP_CTRL,
                                ANX7688_DISP_CTRL_DP_DIS,
                                ANX7688_DISP_CTRL_DP_DIS);
 }
 
-static int anx7688_get_hpd(bool *connected)
+static int anx7688_get_hpd(struct ax_hdmi_bridge_ctrl *c, bool *connected)
 {
+    struct anx7688_priv *p = c->priv;
     u8 disp = 0;
     int ret;
 
     if (!connected)
         return -EINVAL;
 
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
-    if (!anx7688_has_hpd_pin()) {
-        ret = anx7688_read(ANX7688_TCPC, ANX7688_REG_DISP_STATUS, &disp);
+    if (!anx7688_has_hpd_pin(p)) {
+        ret = anx7688_read(p, ANX7688_TCPC, ANX7688_REG_DISP_STATUS, &disp);
         if (ret)
             return ret;
     }
 
-    ret = anx7688_hpd_state(disp);
+    ret = anx7688_hpd_state(p, disp);
     if (ret < 0)
         return ret;
 
@@ -575,24 +584,25 @@ static int anx7688_get_hpd(bool *connected)
     return 0;
 }
 
-static int anx7688_get_status(u32 *status)
+static int anx7688_get_status(struct ax_hdmi_bridge_ctrl *c, u32 *status)
 {
+    struct anx7688_priv *p = c->priv;
     u8 disp, ctrl;
     int ret, hpd;
 
     if (!status)
         return -EINVAL;
 
-    if (!anx7688_ready)
-        return anx7688_err(AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
+    if (!p->ready)
+        return anx7688_err(p, AX_I2C_ERR_INIT, AX_I3C_ERR_INIT);
 
-    ret = anx7688_read(ANX7688_TCPC, ANX7688_REG_DISP_STATUS, &disp);
+    ret = anx7688_read(p, ANX7688_TCPC, ANX7688_REG_DISP_STATUS, &disp);
     if (!ret)
-        ret = anx7688_read(ANX7688_TCPC, ANX7688_REG_DISP_CTRL, &ctrl);
+        ret = anx7688_read(p, ANX7688_TCPC, ANX7688_REG_DISP_CTRL, &ctrl);
     if (ret)
         return ret;
 
-    hpd = anx7688_hpd_state(disp);
+    hpd = anx7688_hpd_state(p, disp);
     if (hpd < 0)
         return hpd;
 
@@ -607,7 +617,7 @@ static int anx7688_get_status(u32 *status)
     return 0;
 }
 
-struct ax_hdmi_bridge_ops hdmi_bridge = {
+static const struct ax_hdmi_bridge_ops anx7688_ops = {
     .reset = anx7688_reset,
     .init = anx7688_init,
     .deinit = anx7688_deinit,
@@ -617,4 +627,10 @@ struct ax_hdmi_bridge_ops hdmi_bridge = {
 
     .get_hpd = anx7688_get_hpd,
     .get_status = anx7688_get_status,
+};
+
+const struct ax_hdmi_bridge_driver anx7688_driver = {
+    .name = "anx7688",
+    .ops = &anx7688_ops,
+    .priv_size = sizeof(struct anx7688_priv),
 };

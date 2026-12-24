@@ -549,7 +549,7 @@ err:
 }
 
 /* API to trigger msi to the host for the specific PF:VF:vector number */
-int axiado_pcie_trigger_msi(u8 port,
+int axiado_pcie_trigger_msi(struct ax_pcie_ctrl *c,
         uint pf_num,
         uint vector_no)
 {
@@ -558,7 +558,7 @@ int axiado_pcie_trigger_msi(u8 port,
     u32 msi_trg;
     u32 temp;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -589,7 +589,7 @@ int axiado_pcie_trigger_msi(u8 port,
     writel(temp, pcie->bridge + ISTATUS_HOST);
 
     printf("MSI trigger: port=%u pf=%u vector=%u reg_off=0x%llx value=0x%08x\n",
-            port, pf_num, vector_no,
+            c->desc->id, pf_num, vector_no,
             (unsigned long long)(ext_pf_ctrl_status_adrs_off +
                 pf_num * sizeof(uint32_t)),
             msi_trg);

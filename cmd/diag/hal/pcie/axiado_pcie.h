@@ -942,4 +942,7 @@ enum ATR_TABLE_NUM { TABLE_0 = 0, TABLE_1, TABLE_2, TABLE_3, TABLE_4, TABLE_5, T
 
 struct axiado_pcie *axiado_pcie_get_port(u8 port);
 
+struct ax_pcie_driver;
+extern const struct ax_pcie_driver axiado_pcie_driver;
+
 #endif /* __AXIADO_PCIE_H */

@@ -10,10 +10,19 @@ config TARGET_MK
 	bool "Support Axiado mK running from the A35 OCM (mk)"
 	help
 	  mK board whose U-Boot is linked and runs in the 2 MiB A35
-	  OCM at 0x80200000 instead of DDR, without relocation
+	  OCM at 0x80300000 instead of DDR, without relocation
 	  (CONFIG_SKIP_RELOCATE), so it works before DDR is trained.
+
+config TARGET_ML
+	bool "Support Axiado AX3005 running from the A53 ML_SRAM (ml)"
+	help
+	  AX3005 board whose U-Boot is linked and runs in the 1 MiB A53
+	  ML_SRAM (ML_SRAM_0..3) at 0x48100000 instead of DDR, without
+	  relocation (CONFIG_SKIP_RELOCATE), so it works before DDR is
+	  trained.
 
 source "board/axiado/scm3005/Kconfig"
 source "board/axiado/mk/Kconfig"
+source "board/axiado/ml/Kconfig"
 
 endif

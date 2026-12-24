@@ -20,11 +20,16 @@
 #include "ax_emmc.h"
 #include "arasan_sdhci_reg.h"
 
-static struct arasan_emmc_ctrl_t emmc_dev = {
-    .phy_base = (void __iomem *)AX3000_CSR_BASE_ADRS_APBS_EMMC,
-    .reg_base = (void __iomem *)AX3000_CSR_BASE_ADRS_AHBS_EMMC,
-    .version = 1,
-};
+static int arasan_emmc_probe(struct ax_emmc_ctrl *c)
+{
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
+
+    emmc->phy_base = c->base2;
+    emmc->reg_base = c->base;
+    emmc->version = 1;
+
+    return 0;
+}
 
 /*
  * ADMA descriptor table. The controller fetches it from DRAM, so it must not
@@ -59,9 +64,8 @@ static void emmc_dma_invalidate(void *buf, size_t len)
     invalidate_dcache_range(start, end);
 }
 
-static int arasan_emmc_phy_init(void)
+static int arasan_emmc_phy_init(struct arasan_emmc_ctrl_t *emmc)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
 	uint32_t val;
 	int timedout = 0;
 
@@ -325,12 +329,12 @@ static int arasan_emmc_controller_init(struct arasan_emmc_ctrl_t *emmc,
 }
 
 /* API to initialize the eMMC controller, see ax_emmc_api.h for more details */
-static int arasan_emmc_init(void)
+static int arasan_emmc_init(struct ax_emmc_ctrl *c)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
 	int status = 0;
 
-	status = arasan_emmc_phy_init();
+	status = arasan_emmc_phy_init(emmc);
 	if (status) {
 		printf("eMMC PHY init failed\n");
 		return status;
@@ -357,9 +361,9 @@ static void arasan_sdhci_dma_select(struct arasan_emmc_ctrl_t *emmc, u32 dma_mod
     arasan_reg_write32(emmc->reg_base, AX_EMMC_CONTROL0, reg);
 }
 
-static int arasan_emmc_set_transfer(emmc_tranfer_mode trans_mode)
+static int arasan_emmc_set_transfer(struct ax_emmc_ctrl *c, emmc_tranfer_mode trans_mode)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
 
     switch (trans_mode) {
         case EMMC_PIO:
@@ -376,13 +380,13 @@ static int arasan_emmc_set_transfer(emmc_tranfer_mode trans_mode)
     return 0;
 }
 
-static int arasan_emmc_reset(void)
+static int arasan_emmc_reset(struct ax_emmc_ctrl *c)
 {
     struct arasan_emmc_ctrl_t *emmc;
     uint32_t delay_loop_count = 0;
     uint32_t temp = 0;
 
-    emmc = &emmc_dev;
+    emmc = c->priv;
 
     if (EMMC_CHECK_VALID(emmc)) {
         printf("eMMC parameter address is invalid.\n");
@@ -415,10 +419,10 @@ static int arasan_emmc_reset(void)
     return 0;
 }
 
-static int arasan_emmc_set_speed(emmc_speed_mode_t speed_mode)
+static int arasan_emmc_set_speed(struct ax_emmc_ctrl *c, emmc_speed_mode_t speed_mode)
 {
     int ret;
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
 
     emmc->sdclk_freq_select = 0x1; /* Clock div = 2, SDCLK = 100MHz */
     ret = emmc_set_speed_mode(emmc, speed_mode);
@@ -426,9 +430,9 @@ static int arasan_emmc_set_speed(emmc_speed_mode_t speed_mode)
     return 0;
 }
 
-static int arasan_emmc_set_bus_width(emmc_bus_width_t bus_width)
+static int arasan_emmc_set_bus_width(struct ax_emmc_ctrl *c, emmc_bus_width_t bus_width)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
     int status;
 
     status = emmc_hci_bus_width_switch(emmc, bus_width);
@@ -447,10 +451,9 @@ static int arasan_emmc_set_bus_width(emmc_bus_width_t bus_width)
 }
 
 
-static int arasan_emmc_write(uint32_t start_block_number, uint32_t blkcnt,
+static int arasan_emmc_write(struct arasan_emmc_ctrl_t *emmc, uint32_t start_block_number, uint32_t blkcnt,
         const void *write_buf)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
     int ret;
     uint32_t i = 0;
     uint32_t temp = 0;
@@ -556,10 +559,9 @@ static int arasan_emmc_write(uint32_t start_block_number, uint32_t blkcnt,
     return 0;
 }
 
-static int arasan_emmc_read(uint32_t start_block_number, uint32_t blkcnt,
+static int arasan_emmc_read(struct arasan_emmc_ctrl_t *emmc, uint32_t start_block_number, uint32_t blkcnt,
         void *read_buf)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
     int ret;
     uint32_t i = 0;
     uint32_t temp = 0;
@@ -664,10 +666,9 @@ static int arasan_emmc_read(uint32_t start_block_number, uint32_t blkcnt,
 }
 
 
-static int arasan_emmc_dma_write(uint32_t start_block_number, uint32_t blkcnt,
+static int arasan_emmc_dma_write(struct arasan_emmc_ctrl_t *emmc, uint32_t start_block_number, uint32_t blkcnt,
         const void *write_buf, uint32_t dma_param)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
     uint32_t temp = 0;
     uint32_t blk_size_cnt = 0;
     uint32_t delay_loop_count = 0;
@@ -794,10 +795,9 @@ static int arasan_emmc_dma_write(uint32_t start_block_number, uint32_t blkcnt,
     return -ETIMEDOUT;
 }
 
-static int arasan_emmc_dma_read(uint32_t start_block_number, uint32_t blkcnt,
+static int arasan_emmc_dma_read(struct arasan_emmc_ctrl_t *emmc, uint32_t start_block_number, uint32_t blkcnt,
         void *read_buf, uint32_t dma_param)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
     uint32_t temp = 0;
     uint32_t blk_size_cnt = 0;
     uint32_t delay_loop_count = 0;
@@ -919,14 +919,14 @@ static int arasan_emmc_dma_read(uint32_t start_block_number, uint32_t blkcnt,
     return -ETIMEDOUT;
 }
 
-static int arasan_emmc_write_data(uint32_t start, uint32_t blkcnt, const void *src)
+static int arasan_emmc_write_data(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt, const void *src)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
 
     if (emmc->trans_mode == EMMC_PIO) {
-        return arasan_emmc_write(start, blkcnt, src);
+        return arasan_emmc_write(emmc, start, blkcnt, src);
     } else if (emmc->trans_mode == EMMC_SDMA) {
-        return arasan_emmc_dma_write(start, blkcnt, src, AX_EMMC_BLKSIZECNT_SDMA_8KB);
+        return arasan_emmc_dma_write(emmc, start, blkcnt, src, AX_EMMC_BLKSIZECNT_SDMA_8KB);
     } else if (emmc->trans_mode == EMMC_ADMA) {
         u32 total_size;
         u32 current = 0;
@@ -950,20 +950,20 @@ static int arasan_emmc_write_data(uint32_t start, uint32_t blkcnt, const void *s
         /* Controller fetches the descriptors from DRAM */
         emmc_dma_flush(table, sizeof(*table));
 
-        return arasan_emmc_dma_write(start, blkcnt, src, (uint32_t)(uintptr_t)table);
+        return arasan_emmc_dma_write(emmc, start, blkcnt, src, (uint32_t)(uintptr_t)table);
     } else {
         return -EINVAL;
     }
 }
 
-static int arasan_emmc_read_data(uint32_t start, uint32_t blkcnt, void *dst)
+static int arasan_emmc_read_data(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt, void *dst)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
 
     if (emmc->trans_mode == EMMC_PIO) {
-        return arasan_emmc_read(start, blkcnt, dst);
+        return arasan_emmc_read(emmc, start, blkcnt, dst);
     } else if (emmc->trans_mode == EMMC_SDMA) {
-        return arasan_emmc_dma_read(start, blkcnt, dst, AX_EMMC_BLKSIZECNT_SDMA_8KB);
+        return arasan_emmc_dma_read(emmc, start, blkcnt, dst, AX_EMMC_BLKSIZECNT_SDMA_8KB);
     } else if (emmc->trans_mode == EMMC_ADMA) {
         u32 total_size;
         u32 current = 0;
@@ -987,15 +987,15 @@ static int arasan_emmc_read_data(uint32_t start, uint32_t blkcnt, void *dst)
         /* Controller fetches the descriptors from DRAM */
         emmc_dma_flush(table, sizeof(*table));
 
-        return arasan_emmc_dma_read(start, blkcnt, dst, (uint32_t)(uintptr_t)table);
+        return arasan_emmc_dma_read(emmc, start, blkcnt, dst, (uint32_t)(uintptr_t)table);
     } else {
         return -EINVAL;
     }
 }
 
-static int arasan_emmc_erase(uint32_t start, uint32_t blkcnt)
+static int arasan_emmc_erase(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt)
 {
-    struct arasan_emmc_ctrl_t *emmc = &emmc_dev;
+    struct arasan_emmc_ctrl_t *emmc = c->priv;
     int ret;
 
     if (EMMC_CHECK_VALID(emmc)) {
@@ -1035,17 +1035,18 @@ static int arasan_emmc_erase(uint32_t start, uint32_t blkcnt)
     return 0;
 }
 
-static uint32_t arasan_emmc_get_block_size(void)
+static uint32_t arasan_emmc_get_block_size(struct ax_emmc_ctrl *c)
 {
     return AX_EMMC_BLOCK_SIZE;
 }
 
-static uint32_t arasan_emmc_get_block_count(void)
+static uint32_t arasan_emmc_get_block_count(struct ax_emmc_ctrl *c)
 {
     return AX_EMMC_BLOCK_COUNT;
 }
 
-struct ax_emmc_ops emmc = {
+static const struct ax_emmc_ops arasan_emmc_ops = {
+    .probe = arasan_emmc_probe,
     .init = arasan_emmc_init,
     .reset = arasan_emmc_reset,
     .set_transfer= arasan_emmc_set_transfer,
@@ -1056,4 +1057,10 @@ struct ax_emmc_ops emmc = {
     .erase = arasan_emmc_erase,
     .get_block_size = arasan_emmc_get_block_size,
     .get_block_count = arasan_emmc_get_block_count,
+};
+
+const struct ax_emmc_driver arasan_emmc_driver = {
+    .name = "arasan-sdhci",
+    .ops = &arasan_emmc_ops,
+    .priv_size = sizeof(struct arasan_emmc_ctrl_t),
 };

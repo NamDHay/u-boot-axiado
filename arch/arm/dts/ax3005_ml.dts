@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Copyright (c) 2021-2026 Axiado Corporation (or its affiliates).
+ */
+
+/dts-v1/;
+
+#include "ax3005_ml.dtsi"
+
+/ {
+	/* AX3005, U-Boot runs from the 1 MiB A53 ML_SRAM at 0x48100000 */
+	model = "Axiado AX3005 ML (ML_SRAM)";
+	compatible = "axiado,ax3005-scm3005", "axiado,ax3005";
+    interrupt-parent = <&gic500>;
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	chosen {
+		stdout-path = "serial0:115200";
+	};
+
+	memory@48100000 {
+		device_type = "memory";
+		reg = <0x00 0x48100000 0x00 0x100000>;
+	};
+
+	memory@c0000000 {
+		device_type = "memory";
+		reg = <0x00 0xc0000000 0x00 0x40000000>;
+	};
+};
+
+&uart0 {
+	status = "okay";
+};

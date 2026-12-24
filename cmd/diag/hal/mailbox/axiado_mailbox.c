@@ -15,6 +15,7 @@
 
 #include "ax_diag.h"
 #include "ax_mailbox.h"
+#include "axiado_mailbox.h"
 
 #define CHAN_STRIDE   0x4
 #define TX_REG_STRIDE 0x40
@@ -38,59 +39,28 @@ struct axiado_channel_data {
 	char name[16];
 };
 
-/* mailbox side */
-struct axiado_mbox {
+/* mailbox side: one instance per TX/RX pair, kept in ctrl->priv */
+struct axiado_mbox_priv {
 	void __iomem *tx_base;
 	void __iomem *rx_base;
 	uint msg_size;
 	u8 num_chans;
+	struct axiado_channel_data *ch_data;	/* only between request() and free() */
 };
 
-#define SP1_A53_INTID_MB_TO_A53_INTR_0				 274 /**< HW IPC Mailbox interrupt 0 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_1				 275 /**< HW IPC Mailbox interrupt 1 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_2				 276 /**< HW IPC Mailbox interrupt 2 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_3				 277 /**< HW IPC Mailbox interrupt 3 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_4				 278 /**< HW IPC Mailbox interrupt 4 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_5				 279 /**< HW IPC Mailbox interrupt 5 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_6				 280 /**< HW IPC Mailbox interrupt 6 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_7				 281 /**< HW IPC Mailbox interrupt 7 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_8				 282 /**< HW IPC Mailbox interrupt 8 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_9				 283 /**< HW IPC Mailbox interrupt 9 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_10				 284 /**< HW IPC Mailbox interrupt 10 */
-#define SP1_A53_INTID_MB_TO_A53_INTR_11				 285 /**< HW IPC Mailbox interrupt 11 */
+#define AXIADO_MBOX_MSG_SIZE	0x100
+#define AXIADO_MBOX_NUM_CHANS	12
 
-#define SP2_A53_INTID_MB_TO_A53_INTR_0				 285 /**< HW IPC Mailbox interrupt 0 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_1				 286 /**< HW IPC Mailbox interrupt 1 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_2				 287 /**< HW IPC Mailbox interrupt 2 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_3				 288 /**< HW IPC Mailbox interrupt 3 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_4				 289 /**< HW IPC Mailbox interrupt 4 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_5				 290 /**< HW IPC Mailbox interrupt 5 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_6				 291 /**< HW IPC Mailbox interrupt 6 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_7				 292 /**< HW IPC Mailbox interrupt 7 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_8				 293 /**< HW IPC Mailbox interrupt 8 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_9				 294 /**< HW IPC Mailbox interrupt 9 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_10				 295 /**< HW IPC Mailbox interrupt 10 */
-#define SP2_A53_INTID_MB_TO_A53_INTR_11				 296 /**< HW IPC Mailbox interrupt 11 */
 
-static struct axiado_mbox mbox_dev = {
-    .tx_base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP0_GP_MBX,
-    .rx_base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP1_GP_MBX,
-    .msg_size = 0x100,
-    .num_chans = 12,
-};
-
-static struct axiado_channel_data *ch_data;
-
-/* ch_data only exists between request() and free() */
-static int axiado_mbox_check_chan(uint chan)
+static int axiado_mbox_check_chan(struct axiado_mbox_priv *p, uint chan)
 {
-    if (!ch_data) {
+    if (!p->ch_data) {
         printf("mailbox: not initialised (run init first)\n");
         return -ENODEV;
     }
-    if (chan >= mbox_dev.num_chans) {
+    if (chan >= p->num_chans) {
         printf("mailbox: invalid channel %u (0..%u)\n", chan,
-                mbox_dev.num_chans - 1);
+                p->num_chans - 1);
         return -EINVAL;
     }
     return 0;
@@ -120,9 +90,22 @@ static void axiado_rx_thread(void *arg)
     }
 }
 
-static int axiado_mailbox_request(void)
+static int axiado_mailbox_probe(struct ax_mbox_ctrl *c)
 {
-    struct axiado_mbox *mb = &mbox_dev;
+    struct axiado_mbox_priv *mb = c->priv;
+
+    mb->tx_base = c->base;
+    mb->rx_base = c->base2;
+    mb->msg_size = AXIADO_MBOX_MSG_SIZE;
+    mb->num_chans = AXIADO_MBOX_NUM_CHANS;
+
+    return mb->rx_base ? 0 : -ENODEV;
+}
+
+static int axiado_mailbox_request(struct ax_mbox_ctrl *c)
+{
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *ch_data;
     unsigned int i;
 
     printf("%s\n", __func__);
@@ -134,7 +117,7 @@ static int axiado_mailbox_request(void)
             mb->num_chans,
             mb->msg_size);
 
-    if (ch_data) {
+    if (mb->ch_data) {
         printf("%s: already requested\n", __func__);
         return -EBUSY;
     }
@@ -142,6 +125,7 @@ static int axiado_mailbox_request(void)
     ch_data = calloc(mb->num_chans, sizeof(*ch_data));
     if (!ch_data)
         return -ENOMEM;
+    mb->ch_data = ch_data;
 
     /* One msg_size RX buffer per channel, filled by axiado_rx_thread() */
     for (i = 0; i < mb->num_chans; i++) {
@@ -150,7 +134,7 @@ static int axiado_mailbox_request(void)
             while (i--)
                 free(ch_data[i].rx_buffer);
             free(ch_data);
-            ch_data = NULL;
+            mb->ch_data = NULL;
             return -ENOMEM;
         }
     }
@@ -162,7 +146,7 @@ static int axiado_mailbox_request(void)
         ch_data[i].rx.mbox = mb->rx_base + (i * CHAN_STRIDE);
         ch_data[i].rx.csr = mb->rx_base + RX_REG_STRIDE + (i * CHAN_STRIDE);
 
-        ch_data[i].irq = SP1_A53_INTID_MB_TO_A53_INTR_0 + i;
+        ch_data[i].irq = c->desc->irq + i;
 
         irq_install_handler(IRQ_VEC(ch_data[i].irq, IRQ_TRIGGER_LEVEL), axiado_rx_thread, &ch_data[i]);
 
@@ -176,9 +160,10 @@ static int axiado_mailbox_request(void)
     return 0;
 }
 
-static int axiado_mailbox_free(void)
+static int axiado_mailbox_free(struct ax_mbox_ctrl *c)
 {
-    struct axiado_mbox *mb = &mbox_dev;
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *ch_data = mb->ch_data;
     unsigned int i;
 
     if (!ch_data)
@@ -191,15 +176,16 @@ static int axiado_mailbox_free(void)
     }
 
     free(ch_data);
-    ch_data = NULL;
+    mb->ch_data = NULL;
 
     return 0;
 }
 
-static int axiado_mailbox_startup(uint chan)
+static int axiado_mailbox_startup(struct ax_mbox_ctrl *c, uint chan)
 {
-    struct axiado_channel_data *priv = ch_data;
-    int ret = axiado_mbox_check_chan(chan);
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *priv = mb->ch_data;
+    int ret = axiado_mbox_check_chan(mb, chan);
 
     if (ret)
         return ret;
@@ -211,10 +197,11 @@ static int axiado_mailbox_startup(uint chan)
     return 0;
 }
 
-static int axiado_mailbox_shutdown(uint chan)
+static int axiado_mailbox_shutdown(struct ax_mbox_ctrl *c, uint chan)
 {
-    struct axiado_channel_data *priv = ch_data;
-    int ret = axiado_mbox_check_chan(chan);
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *priv = mb->ch_data;
+    int ret = axiado_mbox_check_chan(mb, chan);
 
     if (ret)
         return ret;
@@ -226,17 +213,17 @@ static int axiado_mailbox_shutdown(uint chan)
     return 0;
 }
 
-static int axiado_mailbox_send(uint chan, const void *data)
-{ 
-    struct axiado_mbox *mb = &mbox_dev;
-    struct axiado_channel_data *priv = ch_data;
+static int axiado_mailbox_send(struct ax_mbox_ctrl *c, uint chan, const void *data)
+{
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *priv = mb->ch_data;
     void __iomem *data_reg;
     u32 *word_data;
     int num_words;
     u32 actual_len;
     u32 actual_words;
     u32 max_words = mb->msg_size / sizeof(u32);
-    int ret = axiado_mbox_check_chan(chan);
+    int ret = axiado_mbox_check_chan(mb, chan);
 
     if (ret)
         return ret;
@@ -271,10 +258,11 @@ static int axiado_mailbox_send(uint chan, const void *data)
     return 0;
 }
 
-static int axiado_mailbox_recv(uint chan, void *data, ulong timeout_ms)
+static int axiado_mailbox_recv(struct ax_mbox_ctrl *c, uint chan, void *data, ulong timeout_ms)
 {
-    struct axiado_channel_data *priv = ch_data;
-    int ret = axiado_mbox_check_chan(chan);
+    struct axiado_mbox_priv *mb = c->priv;
+    struct axiado_channel_data *priv = mb->ch_data;
+    int ret = axiado_mbox_check_chan(mb, chan);
 
     if (ret)
         return ret;
@@ -295,11 +283,18 @@ static int axiado_mailbox_recv(uint chan, void *data, ulong timeout_ms)
     return 0;
 }
 
-struct ax_mbox_ops mbox = {
+static const struct ax_mbox_ops axiado_mailbox_ops = {
+    .probe = axiado_mailbox_probe,
     .request = axiado_mailbox_request,
     .free = axiado_mailbox_free,
     .startup = axiado_mailbox_startup,
     .shutdown = axiado_mailbox_shutdown,
     .send = axiado_mailbox_send,
     .recv = axiado_mailbox_recv,
+};
+
+const struct ax_mbox_driver axiado_mailbox_driver = {
+    .name = "axiado-mbox",
+    .ops = &axiado_mailbox_ops,
+    .priv_size = sizeof(struct axiado_mbox_priv),
 };

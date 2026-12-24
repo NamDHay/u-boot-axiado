@@ -4,8 +4,11 @@
  * Nguyen Nam Huy hnnguyen@axiado.com
  */
 
-#ifndef __I3C_H
-#define __I3C_H
+#ifndef __AX_I3C_H
+#define __AX_I3C_H
+
+#include <linker_lists.h>
+#include <stdbool.h>
 
 #include <linux/bitops.h>
 #include <linux/errno.h>
@@ -145,57 +148,81 @@ static inline const char *ax_i3c_bus_mode_str(enum i3c_bus_mode mode)
  */
 struct ax_i3c_bus *ax_i3c_get_bus(uint id);
 
-struct ax_i3c_ops {
-    int (*bus_init)(struct ax_i3c_bus *bus);
-    int (*do_daa)(struct ax_i3c_bus *bus);
-    int (*attach_dev)(struct ax_i3c_bus *bus, u8 slv_addr, u8 slot);
-    int (*detach_dev)(struct ax_i3c_bus *bus, u8 slot);
-    int (*read)(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf);
-    int (*write)(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf);
+
+#define AX_I3C_MAX	AX_I3C_MAX_BUS
+
+struct ax_i3c_ctrl;
+struct ax_i3c_ops;
+
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_i3c_driver {
+	const char *name;
+	const struct ax_i3c_ops *ops;
+	size_t priv_size;			/* allocated per instance */
 };
 
-extern struct ax_i3c_ops i3c;
+/* One per controller instance, from the SoC map (data only) */
+struct ax_i3c_desc {
+	uint id;
+	phys_addr_t base;
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_i3c_driver *drv;
+};
 
-static inline int ax_i3c_bus_init(struct ax_i3c_bus *bus) {
-    if (i3c.bus_init == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
+/* Runtime instance */
+struct ax_i3c_ctrl {
+	const struct ax_i3c_desc *desc;
+	void __iomem *base;
+	void *priv;				/* vendor state */
+	bool probed;
+};
 
-    return i3c.bus_init(bus);
-}
+#define AX_I3C_DESC(_id, _base, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_i3c_desc, i3c_##_id, ax_i3c_desc) = {	\
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
 
-static inline int ax_i3c_do_daa(struct ax_i3c_bus *bus) {
-    if (i3c.do_daa == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
+struct ax_i3c_ctrl *ax_i3c_get(uint id);	/* NULL: no controller/driver */
+int ax_i3c_list(void);				/* print id -> driver map */
 
-    return i3c.do_daa(bus);
-}
+#define AX_I3C_CALL(id, op, ...)					\
+({								\
+	struct ax_i3c_ctrl *__c = ax_i3c_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
 
-static inline int ax_i3c_attach_dev(struct ax_i3c_bus *bus, u8 slv_addr, u8 slot) {
-    if (i3c.attach_dev == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
+struct ax_i3c_ops {
+    int (*probe)(struct ax_i3c_ctrl *c);		/* once, on first use; optional */
+    int (*bus_init)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus);
+    int (*do_daa)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus);
+    int (*attach_dev)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus, u8 slv_addr, u8 slot);
+    int (*detach_dev)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus, u8 slot);
+    int (*read)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf);
+    int (*write)(struct ax_i3c_ctrl *c, struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf);
+};
 
-    return i3c.attach_dev(bus, slv_addr, slot);
-}
+/* @bus comes from ax_i3c_get_bus(); bus->id selects the controller */
+#define AX_I3C_BUS_CALL(bus, op, ...)\
+    ((bus) ? AX_I3C_CALL((bus)->id, op, (bus), ##__VA_ARGS__) : -AX_I3C_ERR_INVALID_PARAM)
 
-static inline int ax_i3c_detach_dev(struct ax_i3c_bus *bus, u8 slot) {
-    if (i3c.detach_dev == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
+static inline int ax_i3c_bus_init(struct ax_i3c_bus *bus)
+{ return AX_I3C_BUS_CALL(bus, bus_init); }
+static inline int ax_i3c_do_daa(struct ax_i3c_bus *bus)
+{ return AX_I3C_BUS_CALL(bus, do_daa); }
+static inline int ax_i3c_attach_dev(struct ax_i3c_bus *bus, u8 slv_addr, u8 slot)
+{ return AX_I3C_BUS_CALL(bus, attach_dev, slv_addr, slot); }
+static inline int ax_i3c_detach_dev(struct ax_i3c_bus *bus, u8 slot)
+{ return AX_I3C_BUS_CALL(bus, detach_dev, slot); }
+static inline int ax_i3c_read(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf)
+{ return AX_I3C_BUS_CALL(bus, read, slv_addr, reg, len, buf); }
+static inline int ax_i3c_write(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf)
+{ return AX_I3C_BUS_CALL(bus, write, slv_addr, reg, len, buf); }
 
-    return i3c.detach_dev(bus, slot);
-}
-
-static inline int ax_i3c_read(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf) {
-    if (i3c.read == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
-
-    return i3c.read(bus, slv_addr, reg, len, buf);
-}
-
-static inline int ax_i3c_write(struct ax_i3c_bus *bus, uint slv_addr, uint reg, uint len, u8 *buf) {
-    if (i3c.write == NULL) return -ENOSYS;
-    if (!bus) return -AX_I3C_ERR_INVALID_PARAM;
-
-    return i3c.write(bus, slv_addr, reg, len, buf);
-}
-
-#endif /* __I3C_H */
+#endif /* __AX_I3C_H */

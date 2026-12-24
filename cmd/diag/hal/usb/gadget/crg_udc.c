@@ -2235,8 +2235,8 @@ static const struct ax_usb_dev_ops crg_udc_bm_ops = {
 	.ep_halt	= crg_ops_ep_halt,
 };
 
-struct ax_usb_dev *crg_udc_bm_create(void __iomem *base,
-				     enum usb_device_speed max_speed)
+static struct ax_usb_dev *crg_udc_bm_create(void __iomem *base,
+					     enum usb_device_speed max_speed)
 {
 	struct crg_udc *u;
 
@@ -2257,7 +2257,7 @@ struct ax_usb_dev *crg_udc_bm_create(void __iomem *base,
 	return &u->udev;
 }
 
-void crg_udc_bm_destroy(struct ax_usb_dev *udev)
+static void crg_udc_bm_destroy(struct ax_usb_dev *udev)
 {
 	struct crg_udc *u;
 
@@ -2267,3 +2267,10 @@ void crg_udc_bm_destroy(struct ax_usb_dev *udev)
 	crg_ops_exit(udev);
 	free(u);
 }
+
+const struct ax_usb_dev_driver crg_udc_driver = {
+	.name = "crg-udc",
+	.reg_size = 0x4000,
+	.create = crg_udc_bm_create,
+	.destroy = crg_udc_bm_destroy,
+};

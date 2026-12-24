@@ -1,5 +1,5 @@
 ccflags-$(CONFIG_CMD_AX_DIAG) += \
-	$(addprefix -I,$(shell find $(srctree)/cmd/diag -type d))
+	$(addprefix -I,$(shell find $(srctree)/cmd/diag \( -name eip_linux -o -name eip_sample \) -prune -o -type d -print))
 
 obj-$(CONFIG_CMD_AX_SARADC) += adc/saradc_cli.o
 
@@ -7,12 +7,17 @@ obj-$(CONFIG_CMD_AX_TSADC) 	+= adc/tsadc_cli.o
 
 obj-$(CONFIG_CMD_AX_EMMC) 	+= emmc/emmc_cli.o
 
-obj-$(CONFIG_CMD_AX_ETH) 	+= eth/eth_cli.o
+# eth_cli.o needs the old HCP API (hcp_main.h, eth_net, eip197): off until ported to axiado_hcp
+# obj-$(CONFIG_CMD_AX_ETH) 	+= eth/eth_cli.o
 
 obj-$(CONFIG_CMD_AX_GPIO) 	+= gpio/gpio_cli.o
 
 obj-$(CONFIG_CMD_AX_HDMI) 	+= hdmi/hdmi_cli.o
 
+obj-$(CONFIG_CMD_AX_IP) 	+= ip/ip_cli.o
+obj-$(CONFIG_CMD_AX_NET) 	+= net/net_cli.o
+obj-$(CONFIG_AX_NET_LWIP) 	+= net/
+obj-$(CONFIG_CMD_AX_MDIO) 	+= mdio/mdio_cli.o
 obj-$(CONFIG_CMD_AX_I2C) 	+= i2c/i2c_cli.o
 obj-$(CONFIG_CMD_AX_I3C) 	+= i3c/i3c_cli.o
 

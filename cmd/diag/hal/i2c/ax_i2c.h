@@ -4,8 +4,11 @@
  * Nguyen Nam Huy hnnguyen@axiado.com
  */
 
-#ifndef __I2C_H
-#define __I2C_H
+#ifndef __AX_I2C_H
+#define __AX_I2C_H
+
+#include <linker_lists.h>
+#include <stdbool.h>
 
 #include <linux/errno.h>
 #include <linux/types.h>
@@ -68,35 +71,81 @@ struct ax_i2c_client {
     void *priv;
 };
 
-/* The ops only serve AX_CLIENT_BUS_I2C clients */
-struct ax_i2c_ops {
-    int (*set_bus_speed)(uint bus, unsigned int speed);
-    int (*read)(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf);
-    int (*write)(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf);
+
+#define AX_I2C_MAX	33
+
+struct ax_i2c_ctrl;
+struct ax_i2c_ops;
+
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_i2c_driver {
+	const char *name;
+	const struct ax_i2c_ops *ops;
+	size_t priv_size;			/* allocated per instance */
 };
 
-extern struct ax_i2c_ops i2c;
+/* One per controller instance, from the SoC map (data only) */
+struct ax_i2c_desc {
+	uint id;
+	phys_addr_t base;
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_i2c_driver *drv;
+};
 
-static inline int ax_i2c_set_bus_speed(uint bus, unsigned int speed) {
-    if (i2c.set_bus_speed == NULL) return -ENOSYS;
+/* Runtime instance */
+struct ax_i2c_ctrl {
+	const struct ax_i2c_desc *desc;
+	void __iomem *base;
+	void *priv;				/* vendor state */
+	bool probed;
+};
 
-    return i2c.set_bus_speed(bus, speed);
-}
+#define AX_I2C_DESC(_id, _base, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_i2c_desc, i2c_##_id, ax_i2c_desc) = {	\
+		.id = (_id), .base = (_base), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
 
-static inline int ax_i2c_read(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
-    if (i2c.read == NULL) return -ENOSYS;
+struct ax_i2c_ctrl *ax_i2c_get(uint id);	/* NULL: no controller/driver */
+int ax_i2c_list(void);				/* print id -> driver map */
+
+#define AX_I2C_CALL(id, op, ...)					\
+({								\
+	struct ax_i2c_ctrl *__c = ax_i2c_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
+
+/* The ops only serve AX_CLIENT_BUS_I2C clients */
+struct ax_i2c_ops {
+    int (*probe)(struct ax_i2c_ctrl *c);		/* once, on first use; optional */
+    int (*set_bus_speed)(struct ax_i2c_ctrl *c, unsigned int speed);
+    int (*read)(struct ax_i2c_ctrl *c, const struct ax_i2c_client *client, uint reg, uint len, u8 *buf);
+    int (*write)(struct ax_i2c_ctrl *c, const struct ax_i2c_client *client, uint reg, uint len, u8 *buf);
+};
+
+static inline int ax_i2c_set_bus_speed(uint bus, unsigned int speed)
+{ return AX_I2C_CALL(bus, set_bus_speed, speed); }
+
+static inline int ax_i2c_read(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf)
+{
     if (!client || client->type != AX_CLIENT_BUS_I2C)
         return -AX_I2C_ERR_INVALID_PARAM;
 
-    return i2c.read(client, reg, len, buf);
+    return AX_I2C_CALL(client->bus, read, client, reg, len, buf);
 }
 
-static inline int ax_i2c_write(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf) {
-    if (i2c.write == NULL) return -ENOSYS;
+static inline int ax_i2c_write(const struct ax_i2c_client *client, uint reg, uint len, u8 *buf)
+{
     if (!client || client->type != AX_CLIENT_BUS_I2C)
         return -AX_I2C_ERR_INVALID_PARAM;
 
-    return i2c.write(client, reg, len, buf);
+    return AX_I2C_CALL(client->bus, write, client, reg, len, buf);
 }
 
 /*

@@ -7,6 +7,10 @@
 #ifndef DWC_SPI_H
 #define DWC_SPI_H
 
+#include "ax_spi.h"
+
+extern const struct ax_spi_driver dwc_spi_driver;
+
 #define SPI_MIN_TXFTLR 0x1 /* Minimum Fifo count to start transfer */
 #define SPI_MIN_RXFTLR 0x1 /* Minimum Fifo receive count */
 #define SPI_TX_BLOCK	  0x0100 /** < max bytes to send at once is 256 bytes */
@@ -128,7 +132,7 @@ typedef enum spi_tmod {
  */
 struct spi_dw_config_t {
 	SPI_TMOD tmod; /**< SPI Transfer Mode */
-	SPI_MODE mode; /**< SPI Clock Phase and Polarity */
+	enum ax_spi_mode mode; /**< SPI Clock Phase and Polarity */
 	uint32_t tx_len; /**< Total data transmit length*/
 	uint32_t rx_len; /**< Total data receive length */
 

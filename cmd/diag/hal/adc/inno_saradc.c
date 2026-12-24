@@ -18,6 +18,7 @@
 
 #include "ax_diag.h"
 #include "ax_adc.h"
+#include "inno_saradc.h"
 
 /* Register offsets from SARADC base */
 #define AX_SARADC_GLOBAL_CTRL		0x0004
@@ -49,18 +50,9 @@
  * Linux reads the rate of the "refclk" clock. In bare-metal there is no
  * clock framework here, so set this to the real SARADC reference clock.
  */
-#ifndef AX_SARADC_REF_CLK_HZ
-#define AX_SARADC_REF_CLK_HZ		1000000UL	/* TODO: set real refclk */
-#endif
-
-static void __iomem *ax_saradc_base(void)
+static bool ax_saradc_is_enabled(void __iomem *base)
 {
-	return (void __iomem *)AX3000_CSR_BASE_ADRS_SARADC;
-}
-
-static bool ax_saradc_is_enabled(void)
-{
-	return readl(ax_saradc_base() + AX_SARADC_GLOBAL_CTRL) &
+	return readl(base + AX_SARADC_GLOBAL_CTRL) &
 	       AX_SARADC_ENABLE;
 }
 
@@ -85,12 +77,11 @@ static int ax_saradc_check_mask(unsigned int channel_mask)
 }
 
 /* Power up the ADC (if needed) and enable the channels in @channel_mask */
-static int ax_saradc_enable_channels(unsigned int channel_mask)
+static int ax_saradc_enable_channels(void __iomem *base, unsigned int channel_mask)
 {
-	void __iomem *base = ax_saradc_base();
 	u32 reg;
 
-	if (ax_saradc_is_enabled()) {
+	if (ax_saradc_is_enabled(base)) {
 		/* Already running: only add the requested channels */
 		reg = readl(base + AX_SARADC_GLOBAL_CTRL);
 		reg |= AX_SARADC_CH_EN_MASK(channel_mask);
@@ -107,7 +98,7 @@ static int ax_saradc_enable_channels(unsigned int channel_mask)
 	      AX_SARADC_ENABLE;
 	writel(reg, base + AX_SARADC_GLOBAL_CTRL);
 
-	if (!ax_saradc_is_enabled()) {
+	if (!ax_saradc_is_enabled(base)) {
 		log_err("SARADC initialize failed\n");
 		return -AX_ADC_ERR_INIT;
 	}
@@ -116,9 +107,9 @@ static int ax_saradc_enable_channels(unsigned int channel_mask)
 }
 
 /* Trigger one manual conversion and read the 10-bit result */
-static int ax_saradc_convert(int channel, unsigned int *data)
+static int ax_saradc_convert(struct ax_adc_ctrl *c, int channel, unsigned int *data)
 {
-	void __iomem *base = ax_saradc_base();
+	void __iomem *base = c->base;
 	unsigned long usecs;
 	u32 reg;
 
@@ -138,7 +129,7 @@ static int ax_saradc_convert(int channel, unsigned int *data)
 
 	/* Hardware needs 13 conversion cycles at the reference clock */
 	usecs = DIV_ROUND_UP(AX_SARADC_CONV_CYCLES * 1000000UL,
-			     AX_SARADC_REF_CLK_HZ);
+			     c->desc->ref_clk_hz);
 	udelay(usecs);
 
 	*data = readl(base + AX_SARADC_DOUT) & AX_SARADC_DOUT_MASK;
@@ -149,7 +140,7 @@ static int ax_saradc_convert(int channel, unsigned int *data)
 	return 0;
 }
 
-static int inno_saradc_start_channel(int channel)
+static int inno_saradc_start_channel(struct ax_adc_ctrl *c, int channel)
 {
 	int ret;
 
@@ -157,10 +148,10 @@ static int inno_saradc_start_channel(int channel)
 	if (ret)
 		return ret;
 
-	return ax_saradc_enable_channels(BIT(channel));
+	return ax_saradc_enable_channels(c->base, BIT(channel));
 }
 
-static int inno_saradc_start_channels(unsigned int channel_mask)
+static int inno_saradc_start_channels(struct ax_adc_ctrl *c, unsigned int channel_mask)
 {
 	int ret;
 
@@ -168,10 +159,10 @@ static int inno_saradc_start_channels(unsigned int channel_mask)
 	if (ret)
 		return ret;
 
-	return ax_saradc_enable_channels(channel_mask);
+	return ax_saradc_enable_channels(c->base, channel_mask);
 }
 
-static int inno_saradc_channel_data(int channel, unsigned int *data)
+static int inno_saradc_channel_data(struct ax_adc_ctrl *c, int channel, unsigned int *data)
 {
 	int ret;
 
@@ -182,7 +173,7 @@ static int inno_saradc_channel_data(int channel, unsigned int *data)
 	if (ret)
 		return ret;
 
-	return ax_saradc_convert(channel, data);
+	return ax_saradc_convert(c, channel, data);
 }
 
 /*
@@ -190,7 +181,7 @@ static int inno_saradc_channel_data(int channel, unsigned int *data)
  * ascending channel order: data[0] is the lowest channel in the mask.
  * @data must hold hweight32(channel_mask) entries.
  */
-static int inno_saradc_channels_data(unsigned int channel_mask,
+static int inno_saradc_channels_data(struct ax_adc_ctrl *c, unsigned int channel_mask,
 				   unsigned int *data)
 {
 	unsigned int idx = 0;
@@ -207,7 +198,7 @@ static int inno_saradc_channels_data(unsigned int channel_mask,
 		if (!(channel_mask & BIT(ch)))
 			continue;
 
-		ret = ax_saradc_convert(ch, &data[idx]);
+		ret = ax_saradc_convert(c, ch, &data[idx]);
 		if (ret)
 			return ret;
 
@@ -218,9 +209,9 @@ static int inno_saradc_channels_data(unsigned int channel_mask,
 }
 
 /* Deselect any channel and power the ADC down (clears ENABLE and CH_EN) */
-static int inno_saradc_stop(void)
+static int inno_saradc_stop(struct ax_adc_ctrl *c)
 {
-	void __iomem *base = ax_saradc_base();
+	void __iomem *base = c->base;
 
 	writel(0x0, base + AX_SARADC_MANUAL_CTRL);
 	writel(AX_SARADC_PD, base + AX_SARADC_GLOBAL_CTRL);
@@ -228,10 +219,15 @@ static int inno_saradc_stop(void)
 	return 0;
 }
 
-struct ax_adc_ops saradc = {
+static const struct ax_adc_ops inno_saradc_ops = {
 	.start_channel	= inno_saradc_start_channel,
 	.start_channels	= inno_saradc_start_channels,
 	.channel_data	= inno_saradc_channel_data,
 	.channels_data	= inno_saradc_channels_data,
-	.stop		    = inno_saradc_stop,
+	.stop		= inno_saradc_stop,
+};
+
+const struct ax_adc_driver inno_saradc_driver = {
+	.name = "inno-saradc",
+	.ops = &inno_saradc_ops,
 };

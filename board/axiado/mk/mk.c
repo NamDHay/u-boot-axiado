@@ -14,8 +14,6 @@
 #include <asm/cache.h>
 #include <env.h>
 #include <command.h>
-#include <irq_func.h>
-#include <asm/gic-v3.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -114,36 +112,22 @@ int timer_init(void)
 	return 0;
 }
 
-#ifdef CONFIG_GIC_V3_ITS
-
-int ls_gic_rd_tables_init(void)
+/*
+ * mk bring-up runs with interrupts off: mask IRQ/FIQ and leave the GIC alone.
+ * This replaces the weak lowlevel_init() in start.S, whose GICv3 setup polls
+ * the redistributor without a timeout. To use interrupts again, drop this and
+ * call gicv3_cpu_init() from board_init(), as scm3005.c does.
+ *
+ * Called from start.S before there is a stack.
+ */
+void lowlevel_init(void)
 {
-    int ret;
-    struct udevice *dev;
-    fdt_addr_t gicd_base, gicr_base;
-
-    ret = uclass_first_device_err(UCLASS_IRQ, &dev);
-    if (ret)
-        return ret;
-
-    gicd_base = dev_read_addr_index(dev, 0);
-    gicr_base = dev_read_addr_index(dev, 1);
-
-    ret = gicv3_cpu_init();
-    if (ret)
-        debug("%s: failed to init gic\n", __func__);
-
-    return ret;
+	asm volatile("msr daifset, #3");
 }
-#endif
-
-
 
 int board_init(void)
 {
-    ls_gic_rd_tables_init();
-    enable_interrupts();
-    return 0;
+	return 0;
 }
 
 void reset_cpu(void)
@@ -152,8 +136,8 @@ void reset_cpu(void)
 
 void enable_caches(void)
 {
-    printf("Cache: Enable\n");
-    icache_enable();
-    dcache_enable();
+    printf("Cache: Disable\n");
+    // icache_enable();
+    // dcache_enable();
 }
 

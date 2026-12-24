@@ -56,6 +56,50 @@ config CMD_AX_HDMI
 	help
 	  This command provides access to HDMI board diagnostic tests.
 
+config CMD_AX_NET
+	bool "ax_net - Axiado HCP Ethernet controller bring-up test"
+	depends on CMD_AX_DIAG && AXIADO_HCP_ETH
+	help
+	  'ax_net probe' probes the HCP controller, 'ax_net start' scans its
+	  MDIO bus for PHYs.
+
+config AX_NET_LWIP
+	bool "lwIP IP stack for the HCP diag commands"
+	depends on CMD_AX_NET
+	help
+	  Builds the lwIP library (lib/lwip/lwip) with a small port that runs
+	  over the ax_eth_*() port API (no driver model, no net/ stack). The
+	  IP is set with 'ax_net start <port> <speed> <ip>' (mask 255.255.255.0).
+	  The HCP RX interrupt wakes the poll loop.
+
+config CMD_AX_PING
+	bool "ax_ping - ICMP echo through an HCP port (lwIP)"
+	depends on AX_NET_LWIP
+	help
+	  'ax_ping <port> <host> [-c count] [-i interval] [-s size] [-W timeout]',
+	  output like Linux ping.
+
+config CMD_AX_IPERF
+	bool "ax_iperf - iperf3 TCP client through an HCP port (lwIP)"
+	depends on AX_NET_LWIP
+	help
+	  'ax_iperf <port> -c <server> [-p port] [-t sec] [-i sec] [-R]',
+	  output like iperf3. Talks to an iperf3 server only.
+
+config CMD_AX_MDIO
+	bool "ax_mdio, ax_mii - Axiado MDIO bus and PHY tests"
+	depends on CMD_AX_DIAG
+	help
+	  'ax_mdio' reads/writes/scans an MDIO bus, 'ax_mii' tests a PHY
+	  (id, reset, config, link, register dump) through ax_phy.
+
+config CMD_AX_IP
+	bool "ax_ip - list the Axiado IP instances of this SoC"
+	depends on CMD_AX_DIAG
+	help
+	  'ax_ip list [ip]' prints the instances of every IP (or one IP) that
+	  the current SoC build supports, by calling each HAL's ax_<ip>_list().
+
 config CMD_AX_I2C
 	bool "ax_i2c - Axiado I2C diagnostics"
 	depends on CMD_AX_DIAG

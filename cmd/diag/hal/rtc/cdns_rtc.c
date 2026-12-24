@@ -13,6 +13,7 @@
 #include <bcd.h>
 
 #include "ax_rtc.h"
+#include "cdns_rtc.h"
 
 /* Registers */
 #define CDNS_RTC_CTLR		0x00
@@ -78,17 +79,15 @@
 #define FIELD_GET(mask, reg) \
 	(((reg) & (mask)) >> __bf_shf(mask))
 
-static void cdns_rtc_set_enabled(bool enabled)
+static void cdns_rtc_set_enabled(void __iomem *base, bool enabled)
 {
-    void __iomem *base = (void __iomem *)AX3000_CSR_BASE_ADRS_RTC;
 	u32 reg = enabled ? 0x0 : CDNS_RTC_CTLR_TIME_CAL;
 
 	writel(reg, base + CDNS_RTC_CTLR);
 }
 
-static bool cdns_rtc_get_enabled(void)
+static bool cdns_rtc_get_enabled(void __iomem *base)
 {
-    void __iomem *base = (void __iomem *)AX3000_CSR_BASE_ADRS_RTC;
 	return !(readl(base + CDNS_RTC_CTLR) & CDNS_RTC_CTLR_TIME_CAL);
 }
 
@@ -106,15 +105,15 @@ static void cdns_rtc_reg2time(u32 reg, struct rtc_time *tm)
 	tm->tm_hour = bcd2bin(FIELD_GET(CDNS_RTC_TIME_HR, reg));
 }
 
-static int cdns_rtc_set_time(const struct rtc_time *tm) 
+static int cdns_rtc_set_time(struct ax_rtc_ctrl *c, const struct rtc_time *tm)
 {
-    void __iomem *base = (void __iomem *)AX3000_CSR_BASE_ADRS_RTC;
+    void __iomem *base = c->base;
 	u32 timr, calr, stsr;
 	int ret = -EIO;
 	int year = tm->tm_year + 1900;
 	int tries;
 
-	cdns_rtc_set_enabled(false);
+	cdns_rtc_set_enabled(base, false);
 
 	timr = cdns_rtc_time2reg(tm);
 
@@ -136,17 +135,17 @@ static int cdns_rtc_set_time(const struct rtc_time *tm)
 		}
 	}
 
-	cdns_rtc_set_enabled(true);
+	cdns_rtc_set_enabled(base, true);
 	return ret;
 }
 
-static int cdns_rtc_get_time(struct rtc_time *tm) 
+static int cdns_rtc_get_time(struct ax_rtc_ctrl *c, struct rtc_time *tm)
 {
 	u32 reg;
-    void __iomem *base = (void __iomem *)AX3000_CSR_BASE_ADRS_RTC;
+    void __iomem *base = c->base;
 	
-	if (!cdns_rtc_get_enabled()) {
-		cdns_rtc_set_enabled(true);
+	if (!cdns_rtc_get_enabled(base)) {
+		cdns_rtc_set_enabled(base, true);
 	}
 
 	reg = readl(base + CDNS_RTC_TIMR);
@@ -159,24 +158,29 @@ static int cdns_rtc_get_time(struct rtc_time *tm)
 		    + bcd2bin(FIELD_GET(CDNS_RTC_CAL_C, reg)) * 100 - 1900;
 	tm->tm_wday = bcd2bin(FIELD_GET(CDNS_RTC_CAL_DAY, reg)) - 1;
 
-	cdns_rtc_set_enabled(true);
+	cdns_rtc_set_enabled(base, true);
 	return 0;
 }
 
-static int cdns_rtc_init(void) 
+static int cdns_rtc_init(struct ax_rtc_ctrl *c)
 {
-    void __iomem *base = (void __iomem *)AX3000_CSR_BASE_ADRS_RTC;
+    void __iomem *base = c->base;
 
 	writel(0x0, base + CDNS_RTC_HMR);
 	writel(CDNS_RTC_KRTCR_KRTC, base + CDNS_RTC_KRTCR);
 	
-	cdns_rtc_set_enabled(true);
+	cdns_rtc_set_enabled(base, true);
 
     return 0;
 }
 
-struct ax_rtc_ops rtc = {
+static const struct ax_rtc_ops cdns_rtc_ops = {
     .init = cdns_rtc_init,
     .set = cdns_rtc_set_time,
     .get = cdns_rtc_get_time,
+};
+
+const struct ax_rtc_driver cdns_rtc_driver = {
+    .name = "cdns-rtc",
+    .ops = &cdns_rtc_ops,
 };

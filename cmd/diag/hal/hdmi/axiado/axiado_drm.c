@@ -81,7 +81,7 @@ static int axiado_drm_bridge_detect(void)
 
     axiado_drm_bridge_present = false;
 
-    if (!hdmi_bridge.init)
+    if (!ax_hdmi_bridge_get(AX_HDMI_BRIDGE_ID))
         return -ENODEV;     /* no bridge driver in this build */
 
     if (AXIADO_DRM_BRIDGE_SLEEP_PIN == AX_BRIDGE_PIN_NONE ||

@@ -12,20 +12,7 @@
 
 #include "ax_diag.h"
 #include "ax_wdt.h"
-
-#define A53_CORE0_WDT_BASE_ADDR 0x48014200
-#define A53_CORE1_WDT_BASE_ADDR 0x48014240
-#define A53_CORE2_WDT_BASE_ADDR 0x48014280
-#define A53_CORE3_WDT_BASE_ADDR 0x480142C0
-
-#define A53_CORE0_WDT_IRQ       223 
-#define A53_CORE1_WDT_IRQ       224 
-#define A53_CORE2_WDT_IRQ       225 
-#define A53_CORE3_WDT_IRQ       226 
-
-#ifdef CONFIG_TARGET_SCM3005
-#define CONFIG_WDT_CLK          100000000
-#endif
+#include "cdns_wdt.h"
 
 #define CDNS_WDT_ZMR_REG        0x0
 #define CDNS_WDT_CCR_REG	    0x4
@@ -80,45 +67,24 @@
  */
 #define CDNS_WDT_CCR_CRV_MASK	0x00003FFC /* Counter reset value */
 
-struct wdt_config_t {
-    void __iomem *base;
-    uint32_t irq_num;
+struct cdns_wdt_priv {
     bool rst;
 };
 
-static struct wdt_config_t wdt_config[CONFIG_NR_CPUS] = {
-    { .base = (void __iomem *)A53_CORE0_WDT_BASE_ADDR, .irq_num = A53_CORE0_WDT_IRQ, .rst = false },
-    { .base = (void __iomem *)A53_CORE1_WDT_BASE_ADDR, .irq_num = A53_CORE1_WDT_IRQ, .rst = false },
-    { .base = (void __iomem *)A53_CORE2_WDT_BASE_ADDR, .irq_num = A53_CORE2_WDT_IRQ, .rst = false },
-    { .base = (void __iomem *)A53_CORE3_WDT_BASE_ADDR, .irq_num = A53_CORE3_WDT_IRQ, .rst = false },
-};
-
-static int cdns_wdt_start(u64 timeout);
-static int cdns_wdt_stop(void);
-static int cdns_wdt_reset(void);
-
-#define MPIDR_AFF0_MASK     0xff
-static uint32_t aarch64_get_coreid(void)
-{
-	u64 mpidr;
-
-	asm volatile(
-		"mrs %0, mpidr_el1"
-		: "=r"(mpidr));
-
-	return mpidr & MPIDR_AFF0_MASK;
-}
+static int cdns_wdt_reset(struct ax_wdt_ctrl *c);
 
 void cdns_wdt_interrupt_handler(void *arg)
 {
-    struct wdt_config_t *wdt = arg;
+    struct ax_wdt_ctrl *c = arg;
+    struct cdns_wdt_priv *p;
 
-    if (!wdt)
+    if (!c)
         return;
 
+    p = c->priv;
     printf("WDT Interrupt Trigger\n");
-    if (wdt->rst)
-        cdns_wdt_reset();
+    if (p->rst)
+        cdns_wdt_reset(c);
 }
 
 /**
@@ -142,17 +108,15 @@ void cdns_wdt_interrupt_handler(void *arg)
  *
  * Return: Upon success 0, failure -1.
  */
-static int cdns_wdt_start(u64 timeout)
+static int cdns_wdt_start(struct ax_wdt_ctrl *c, u64 timeout)
 {
-    uint32_t cpu = aarch64_get_coreid();
-    struct wdt_config_t *wdt = &wdt_config[cpu];
 	u32 count, prescaler, ctrl_clksel, data = 0;
 	ulong clk_f;
 
-    irq_install_handler(IRQ_VEC(wdt->irq_num, IRQ_TRIGGER_EDGE), 
-            cdns_wdt_interrupt_handler, &wdt);
+    irq_install_handler(IRQ_VEC(c->desc->irq, IRQ_TRIGGER_EDGE),
+            cdns_wdt_interrupt_handler, c);
 
-    clk_f = CONFIG_WDT_CLK;
+    clk_f = c->desc->ref_clk_hz;
 	/* Calculate timeout in seconds and restrict to min and max value */
 	do_div(timeout, 1000);
 	timeout = max_t(u64, timeout, CDNS_WDT_MIN_TIMEOUT);
@@ -176,20 +140,20 @@ static int cdns_wdt_start(u64 timeout)
 	if (count > CDNS_WDT_COUNTER_MAX)
 		count = CDNS_WDT_COUNTER_MAX;
 
-    writel(CDNS_WDT_ZMR_ZKEY_VAL, wdt->base + CDNS_WDT_ZMR_REG);
+    writel(CDNS_WDT_ZMR_ZKEY_VAL, c->base + CDNS_WDT_ZMR_REG);
 
 	count = (count << 2) & CDNS_WDT_CCR_CRV_MASK;
 	printf("%s: CLK_FREQ %ld, timeout %llds, CRV 0x%x\n", __func__, clk_f, timeout, count);
 
 	/* Write counter access key first to be able write to register */
 	data = count | CDNS_WDT_REGISTER_ACCESS_KEY | ctrl_clksel;
-    writel(data, wdt->base + CDNS_WDT_CCR_REG);
+    writel(data, c->base + CDNS_WDT_CCR_REG);
 
 	data = CDNS_WDT_ZMR_WDEN_MASK | CDNS_WDT_ZMR_RSTLEN_16 |
 		CDNS_WDT_ZMR_ZKEY_VAL;
 
 	/* Reset on timeout if specified in device tree. */
-	if (wdt->rst) {
+	if (((struct cdns_wdt_priv *)c->priv)->rst) {
 		data |= CDNS_WDT_ZMR_RSTEN_MASK;
 		data &= ~CDNS_WDT_ZMR_IRQEN_MASK;
 	} else {
@@ -197,8 +161,8 @@ static int cdns_wdt_start(u64 timeout)
 		data |= CDNS_WDT_ZMR_IRQEN_MASK;
 	}
 
-    writel(data, wdt->base + CDNS_WDT_ZMR_REG);
-    writel(CDNS_WDT_RESTART_KEY, wdt->base + CDNS_WDT_RESTART_REG);
+    writel(data, c->base + CDNS_WDT_ZMR_REG);
+    writel(CDNS_WDT_RESTART_KEY, c->base + CDNS_WDT_RESTART_REG);
 
 	return 0;
 }
@@ -213,13 +177,11 @@ static int cdns_wdt_start(u64 timeout)
  *
  * Return: Always 0
  */
-static int cdns_wdt_stop(void)
+static int cdns_wdt_stop(struct ax_wdt_ctrl *c)
 {
-    uint32_t cpu = aarch64_get_coreid();
-    struct wdt_config_t *wdt = &wdt_config[cpu];
 
     writel(CDNS_WDT_ZMR_ZKEY_VAL & (~CDNS_WDT_ZMR_WDEN_MASK), 
-            wdt->base + CDNS_WDT_ZMR_REG);
+            c->base + CDNS_WDT_ZMR_REG);
 
     return 0;
 }
@@ -231,12 +193,10 @@ static int cdns_wdt_stop(void)
  *
  * Return: Always 0
  */
-static int cdns_wdt_reset(void)
+static int cdns_wdt_reset(struct ax_wdt_ctrl *c)
 {
-    uint32_t cpu = aarch64_get_coreid();
-    struct wdt_config_t *wdt = &wdt_config[cpu];
 
-    writel(CDNS_WDT_RESTART_KEY, wdt->base + CDNS_WDT_RESTART_REG);
+    writel(CDNS_WDT_RESTART_KEY, c->base + CDNS_WDT_RESTART_REG);
 
     return 0;
 }
@@ -250,35 +210,39 @@ static int cdns_wdt_reset(void)
  *
  * Return: Always 0
  */
-static int cdns_wdt_expire_now(void)
+static int cdns_wdt_expire_now(struct ax_wdt_ctrl *c)
 {
-    uint32_t cpu = aarch64_get_coreid();
-    struct wdt_config_t *wdt = &wdt_config[cpu];
 	u32 data, count = 0;
 
 	count = 0x40; /* Increase the value if you need more time */
 	printf("%s: Expire wdt\n", __func__);
 
-    writel(CDNS_WDT_ZMR_ZKEY_VAL, wdt->base + CDNS_WDT_ZMR_REG);
+    writel(CDNS_WDT_ZMR_ZKEY_VAL, c->base + CDNS_WDT_ZMR_REG);
 
 	count = (count << 2) & CDNS_WDT_CCR_CRV_MASK;
 
 	/* Write counter access key first to be able write to register */
 	data = count | CDNS_WDT_REGISTER_ACCESS_KEY;
-    writel(data, wdt->base + CDNS_WDT_CCR_REG);
+    writel(data, c->base + CDNS_WDT_CCR_REG);
 
 	data = CDNS_WDT_ZMR_WDEN_MASK |  CDNS_WDT_ZMR_RSTEN_MASK |
 		CDNS_WDT_ZMR_ZKEY_VAL;
 
-    writel(data, wdt->base + CDNS_WDT_ZMR_REG);
-    writel(CDNS_WDT_RESTART_KEY, wdt->base + CDNS_WDT_RESTART_REG);
+    writel(data, c->base + CDNS_WDT_ZMR_REG);
+    writel(CDNS_WDT_RESTART_KEY, c->base + CDNS_WDT_RESTART_REG);
 
 	return 0;
 }
 
-struct ax_wdt_ops wdt = {
+static const struct ax_wdt_ops cdns_wdt_ops = {
     .start = cdns_wdt_start,
     .stop = cdns_wdt_stop,
     .reset = cdns_wdt_reset,
 	.expire_now = cdns_wdt_expire_now,
+};
+
+const struct ax_wdt_driver cdns_wdt_driver = {
+    .name = "cdns-wdt",
+    .ops = &cdns_wdt_ops,
+    .priv_size = sizeof(struct cdns_wdt_priv),
 };

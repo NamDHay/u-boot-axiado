@@ -355,4 +355,9 @@
 #define SLV_IDR_SET 0xFFFFFFFF /**< Slave mode Interrupt disable value */
 #define MST_IER_ENABLE GENMASK(18, 0) /**< Master mode Interrupt enable value */
 
+
+#include "ax_i3c.h"
+
+extern const struct ax_i3c_driver cdns_i3c_driver;
+
 #endif /* __CDNS_I3C_H */

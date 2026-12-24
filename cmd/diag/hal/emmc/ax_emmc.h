@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0+
+/* SPDX-License-Identifier: GPL-2.0+ */
 /*
  * (C) Copyright 2026
  * Nguyen Nam Huy hnnguyen@axiado.com
@@ -7,7 +7,10 @@
 #ifndef __EMMC_H
 #define __EMMC_H
 
+#include <linker_lists.h>
+#include <linux/errno.h>
 #include <linux/types.h>
+#include <stdbool.h>
 
 /* @EMMC_SPEED_MODE */
 typedef enum {
@@ -34,120 +37,138 @@ typedef enum {
     EMMC_ADMA,
 } emmc_tranfer_mode;
 
-struct ax_emmc_ops {
-    /* Controller initialization */
-    int (*init)(void);
 
-    /* Controller reset */
-    int (*reset)(void);
+#define AX_EMMC_MAX	1
 
-    /* Set transfer mode */
-    int (*set_transfer)(emmc_tranfer_mode trans_mode);
+struct ax_emmc_ctrl;
+struct ax_emmc_ops;
 
-    /* Set bus speed */
-    int (*set_speed)(emmc_speed_mode_t speed_mode);
-
-    /* Set bus width: 1, 4 or 8 bits */
-    int (*set_bus_width)(emmc_bus_width_t bus_width);
-
-    /* Read blocks from eMMC */
-    int (*read)(uint32_t start, uint32_t blkcnt, void *dst);
-
-    /* Write blocks to eMMC */
-    int (*write)(uint32_t start, uint32_t blkcnt, const void *src);
-
-    /* Erase blocks */
-    int (*erase)(uint32_t start, uint32_t blkcnt);
-
-    /* Get block size */
-    uint32_t (*get_block_size)(void);
-
-    /* Get total number of blocks */
-    uint32_t (*get_block_count)(void);
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_emmc_driver {
+	const char *name;
+	const struct ax_emmc_ops *ops;
+	size_t priv_size;			/* allocated per instance */
 };
 
-extern struct ax_emmc_ops emmc;
+/* One per controller instance, from the SoC map (data only) */
+struct ax_emmc_desc {
+	uint id;
+	phys_addr_t base;
+	phys_addr_t base2;				/* second block (PHY) */
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_emmc_driver *drv;
+};
+
+/* Runtime instance */
+struct ax_emmc_ctrl {
+	const struct ax_emmc_desc *desc;
+	void __iomem *base;
+	void __iomem *base2;
+	void *priv;				/* vendor state */
+	bool probed;
+};
+
+#define AX_EMMC_DESC(_id, _base, _base2, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_emmc_desc, emmc_##_id, ax_emmc_desc) = {	\
+		.id = (_id), .base = (_base), .base2 = (_base2), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
+
+struct ax_emmc_ctrl *ax_emmc_get(uint id);	/* NULL: no controller/driver */
+int ax_emmc_list(void);				/* print id -> driver map */
+
+#define AX_EMMC_CALL(id, op, ...)					\
+({								\
+	struct ax_emmc_ctrl *__c = ax_emmc_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
+
+struct ax_emmc_ops {
+    int (*probe)(struct ax_emmc_ctrl *c);	/* once, on first use; optional */
+
+    /* Controller initialization */
+    int (*init)(struct ax_emmc_ctrl *c);
+
+    /* Controller reset */
+    int (*reset)(struct ax_emmc_ctrl *c);
+
+    /* Set transfer mode */
+    int (*set_transfer)(struct ax_emmc_ctrl *c, emmc_tranfer_mode trans_mode);
+
+    /* Set bus speed */
+    int (*set_speed)(struct ax_emmc_ctrl *c, emmc_speed_mode_t speed_mode);
+
+    /* Set bus width: 1, 4 or 8 bits */
+    int (*set_bus_width)(struct ax_emmc_ctrl *c, emmc_bus_width_t bus_width);
+
+    /* Read blocks from eMMC */
+    int (*read)(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt, void *dst);
+
+    /* Write blocks to eMMC */
+    int (*write)(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt, const void *src);
+
+    /* Erase blocks */
+    int (*erase)(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt);
+
+    /* Get block size */
+    uint32_t (*get_block_size)(struct ax_emmc_ctrl *c);
+
+    /* Get total number of blocks */
+    uint32_t (*get_block_count)(struct ax_emmc_ctrl *c);
+};
+
+/* One eMMC controller on the SoC */
+#define AX_EMMC_ID	0
 
 static inline int ax_emmc_init(void)
-{
-    if (emmc.init == NULL)
-        return -ENOSYS;
-
-    return emmc.init();
-}
+{ return AX_EMMC_CALL(AX_EMMC_ID, init); }
 
 static inline int ax_emmc_reset(void)
-{
-    if (emmc.reset == NULL)
-        return -ENOSYS;
-
-    return emmc.reset();
-}
+{ return AX_EMMC_CALL(AX_EMMC_ID, reset); }
 
 static inline int ax_emmc_set_transfer(emmc_tranfer_mode trans_mode)
-{
-    if (emmc.set_transfer== NULL)
-        return -ENOSYS;
-
-    return emmc.set_transfer(trans_mode);
-}
+{ return AX_EMMC_CALL(AX_EMMC_ID, set_transfer, trans_mode); }
 
 static inline int ax_emmc_set_speed(emmc_speed_mode_t speed_mode)
-{
-    if (emmc.set_speed == NULL)
-        return -ENOSYS;
-
-    return emmc.set_speed(speed_mode);
-}
+{ return AX_EMMC_CALL(AX_EMMC_ID, set_speed, speed_mode); }
 
 static inline int ax_emmc_set_bus_width(emmc_bus_width_t bus_width)
-{
-    if (emmc.set_bus_width == NULL)
-        return -ENOSYS;
+{ return AX_EMMC_CALL(AX_EMMC_ID, set_bus_width, bus_width); }
 
-    return emmc.set_bus_width(bus_width);
-}
+static inline int ax_emmc_read(uint32_t start, uint32_t blkcnt, void *dst)
+{ return AX_EMMC_CALL(AX_EMMC_ID, read, start, blkcnt, dst); }
 
-static inline int ax_emmc_read(uint32_t start, uint32_t blkcnt,
-        void *dst)
-{
-    if (emmc.read == NULL)
-        return -ENOSYS;
-
-    return emmc.read(start, blkcnt, dst);
-}
-
-static inline int ax_emmc_write(uint32_t start, uint32_t blkcnt,
-        const void *src)
-{
-    if (emmc.write == NULL)
-        return -ENOSYS;
-
-    return emmc.write(start, blkcnt, src);
-}
+static inline int ax_emmc_write(uint32_t start, uint32_t blkcnt, const void *src)
+{ return AX_EMMC_CALL(AX_EMMC_ID, write, start, blkcnt, src); }
 
 static inline int ax_emmc_erase(uint32_t start, uint32_t blkcnt)
-{
-    if (emmc.erase == NULL)
-        return -ENOSYS;
+{ return AX_EMMC_CALL(AX_EMMC_ID, erase, start, blkcnt); }
 
-    return emmc.erase(start, blkcnt);
-}
-
+/* 0 when there is no controller or the op is missing */
 static inline uint32_t ax_emmc_get_block_size(void)
 {
-    if (emmc.get_block_size == NULL)
+    struct ax_emmc_ctrl *c = ax_emmc_get(AX_EMMC_ID);
+
+    if (!c || !c->desc->drv->ops->get_block_size)
         return 0;
 
-    return emmc.get_block_size();
+    return c->desc->drv->ops->get_block_size(c);
 }
 
 static inline uint32_t ax_emmc_get_block_count(void)
 {
-    if (emmc.get_block_count == NULL)
+    struct ax_emmc_ctrl *c = ax_emmc_get(AX_EMMC_ID);
+
+    if (!c || !c->desc->drv->ops->get_block_count)
         return 0;
 
-    return emmc.get_block_count();
+    return c->desc->drv->ops->get_block_count(c);
 }
 
 #endif /* __EMMC_H */

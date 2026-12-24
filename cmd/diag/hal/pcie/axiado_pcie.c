@@ -35,8 +35,6 @@
 #define PCIE_CFG_OFFSET 0x3000
 #define AX_PCIE_ECAM_BASE 0xE0000000
 
-#define PCIE_X1_INTX_MSI_AER_PM_SYSERR_INTR        65
-#define PCIE_X2_INTX_MSI_AER_PM_SYSERR_INTR        93
 
 // The static array and the top index tracking variable
 static u8 axi_pf_arr_fifo[MAX_STACK_SIZE];
@@ -73,18 +71,13 @@ const char ltssm_state_char[LTSSM_MAX_NUM_STATE][32] = {
     "LOOPBACK.EXIT",
     "HOTRESET"};
 
-static struct axiado_pcie pcie_x1 = {
+static const struct axiado_pcie pcie_x1 = {
     .pcie_x1 = true,
     .pcie_x2 = false,
 
-    .irq = PCIE_X1_INTX_MSI_AER_PM_SYSERR_INTR,
-
     .lanes = 1,
 
-    .csr = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X1,
     .phy = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_PHY_X1,
-    .cfg = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X1 + PCIE_CFG_OFFSET,
-    .bridge = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X1 + PCIE_BRIDGE_OFFSET,
     .mbx = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_MBX_X1,
     .ext = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_EXT_X1,
     .ioctl = (void __iomem *)AX3000_CSR_BASE_ADRS_IOCTL_2,
@@ -138,18 +131,13 @@ static struct axiado_pcie pcie_x1 = {
     },
 };
 
-static struct axiado_pcie pcie_x2 = {
+static const struct axiado_pcie pcie_x2 = {
     .pcie_x1 = false,
     .pcie_x2 = true,
 
-    .irq = PCIE_X2_INTX_MSI_AER_PM_SYSERR_INTR,
-
     .lanes = 2,
 
-    .csr = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X2,
     .phy = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_PHY_X2,
-    .cfg = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X2 + PCIE_CFG_OFFSET,
-    .bridge = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_X2 + PCIE_BRIDGE_OFFSET,
     .mbx = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_MBX_X2,
     .ext = (void __iomem *)AX3000_CSR_BASE_ADRS_PCIE_EXT_X2,
     .ioctl = (void __iomem *)AX3000_CSR_BASE_ADRS_IOCTL_2,
@@ -370,18 +358,35 @@ static struct axiado_pcie pcie_x2 = {
     },
 };
 
+/* Per-port state lives in the ctrl's priv; ids 1 and 2 are the x1 and x2 ports. */
 struct axiado_pcie *axiado_pcie_get_port(u8 port)
 {
-    switch (port) {
-        case 0x1:
-            return &pcie_x1;
+    struct ax_pcie_ctrl *c = ax_pcie_get(port);
 
-        case 0x2:
-            return &pcie_x2;
+    return c ? c->priv : NULL;
+}
 
-        default:
-            return NULL;
+static int axiado_pcie_probe(struct ax_pcie_ctrl *c)
+{
+    struct axiado_pcie *pcie = c->priv;
+
+    switch (c->desc->id) {
+    case 1:
+        *pcie = pcie_x1;
+        break;
+    case 2:
+        *pcie = pcie_x2;
+        break;
+    default:
+        return -ENODEV;
     }
+
+    pcie->irq = c->desc->irq;
+    pcie->csr = c->base;
+    pcie->cfg = c->base + PCIE_CFG_OFFSET;
+    pcie->bridge = c->base + PCIE_BRIDGE_OFFSET;
+
+    return 0;
 }
 
 static int is_port_pll_locked(struct axiado_pcie *pcie) {
@@ -593,14 +598,14 @@ void axiado_pcie_axi_clr(struct axiado_pcie *pcie)
     writel(val, pcie->csr + AXI_FUNC_ADDR);
 }
 
-static int axiado_pcie_cfg_read(int port, u8 bus, u8 dev, u8 func,
+static int axiado_pcie_cfg_read(struct ax_pcie_ctrl *c, u8 bus, u8 dev, u8 func,
         u16 offset, u32 *val)
 {
     struct axiado_pcie *pcie;
     void __iomem *address;
     int err;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -615,14 +620,14 @@ static int axiado_pcie_cfg_read(int port, u8 bus, u8 dev, u8 func,
     return 0;
 }
 
-static int axiado_pcie_cfg_write(int port, u8 bus, u8 dev, u8 func,
+static int axiado_pcie_cfg_write(struct ax_pcie_ctrl *c, u8 bus, u8 dev, u8 func,
         u16 offset, u32 val)
 {
     struct axiado_pcie *pcie;
     void __iomem *address;
     int err;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -635,7 +640,7 @@ static int axiado_pcie_cfg_write(int port, u8 bus, u8 dev, u8 func,
     return 0;
 }
 
-static int axiado_pcie_mem_read(u8 port, u64 offset,
+static int axiado_pcie_mem_read(struct ax_pcie_ctrl *c, u64 offset,
         void *buf, size_t len)
 {
     struct axiado_pcie *pcie;
@@ -646,7 +651,7 @@ static int axiado_pcie_mem_read(u8 port, u64 offset,
     if (!buf || !len)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -676,7 +681,7 @@ static int axiado_pcie_mem_read(u8 port, u64 offset,
     return 0;
 }
 
-static int axiado_pcie_mem_write(u8 port, u64 offset,
+static int axiado_pcie_mem_write(struct ax_pcie_ctrl *c, u64 offset,
         const void *buf, size_t len)
 {
     struct axiado_pcie *pcie;
@@ -687,7 +692,7 @@ static int axiado_pcie_mem_write(u8 port, u64 offset,
     if (!buf || !len)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -1491,10 +1496,10 @@ static void axiado_pcie_setup_windows(struct axiado_pcie *pcie)
  * are. With the internal ATU (x2 port), the OFM entry gives the AXI window
  * the requester ID of the PF, so DMA from that window goes out as the PF.
  */
-static int axiado_pcie_ep_outbound(u8 port, u8 pf, u64 host_addr, u64 size,
+static int axiado_pcie_ep_outbound(struct ax_pcie_ctrl *c, u8 pf, u64 host_addr, u64 size,
         u64 *axi_addr)
 {
-    struct axiado_pcie *pcie = axiado_pcie_get_port(port);
+    struct axiado_pcie *pcie = c->priv;
     u64 off;
     int ret;
 
@@ -1751,13 +1756,13 @@ static void axiado_pcie_set_perst(struct axiado_pcie *pcie, u32 release)
     writel(val, reg);
 }
 
-static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
+static int axiado_pcie_init(struct ax_pcie_ctrl *c, u8 controller_mode, u8 speed)
 {
     struct axiado_pcie *pcie;
     int ret;
     u32 val;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -1785,7 +1790,7 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
     }
 
     /* BARs are lost with PERST#: hand out the window from the start again */
-    ax_pcie_reset_bar_pool(port);
+    ax_pcie_reset_bar_pool(c->desc->id);
 
     ret = axiado_pcie_release_reset(pcie);
     if (ret < 0) {
@@ -1823,9 +1828,9 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
     } else {
         /* Bus master + memory space enable in EP config space */
         udelay(10);
-        axiado_pcie_cfg_read(port, 0, 0, 0, PCI_CFG_COMMAND, &val);
+        axiado_pcie_cfg_read(c, 0, 0, 0, PCI_CFG_COMMAND, &val);
         val = (val & 0xffff) | PCI_COMMAND_MASTER;
-        axiado_pcie_cfg_write(port, 0, 0, 0, PCI_CFG_COMMAND, val);
+        axiado_pcie_cfg_write(c, 0, 0, 0, PCI_CFG_COMMAND, val);
 
         axiado_pcie_setup_windows(pcie);
 
@@ -1874,16 +1879,16 @@ static int axiado_pcie_init(u8 port, u8 controller_mode, u8 speed)
         axiado_pcie_setup_windows(pcie);
 
         /* Bus master enable */
-        axiado_pcie_cfg_read(port, 0, 0, 0, PCI_CFG_COMMAND, &val);
+        axiado_pcie_cfg_read(c, 0, 0, 0, PCI_CFG_COMMAND, &val);
         val = (val & 0xffff) | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER;
-        axiado_pcie_cfg_write(port, 0, 0, 0, PCI_CFG_COMMAND, val);
+        axiado_pcie_cfg_write(c, 0, 0, 0, PCI_CFG_COMMAND, val);
 
         /* Enumeration bus number to access Endpoint on the other side of the link */
-        axiado_pcie_cfg_read(port, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, &val);
+        axiado_pcie_cfg_read(c, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, &val);
         val = PCIE_TYPE1_PRI_BUS_SET(val, 0x0);   // Primary bus num
         val = PCIE_TYPE1_SEC_BUS_SET(val, 0x1);   // Secondary bus num
         val = PCIE_TYPE1_SUB_BUS_SET(val, 0xFF);  // Subordinary bus num
-        axiado_pcie_cfg_write(port, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, val);
+        axiado_pcie_cfg_write(c, 0, 0, 0, PCIE_TYPE1_TIMER_SUB_SEC_PRI_OFF, val);
 
         /* axiado_pcie_init_credits(pcie); */
 
@@ -1942,13 +1947,13 @@ static void axiado_pcie_intr_status_print(struct axiado_pcie *pcie)
             readl(pcie->bridge + IMASK_LOCAL + 0x14));
 }
 
-static int axiado_pcie_debug_print(u8 port)
+static int axiado_pcie_debug_print(struct ax_pcie_ctrl *c)
 {
     struct axiado_pcie *pcie;
     u32 vendor_id, class_code;
     int ret;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -1966,8 +1971,8 @@ static int axiado_pcie_debug_print(u8 port)
     if (ret < 0)
         return ret;
 
-    axiado_pcie_cfg_read(port, 0x1, 0x0, 0x0, PCI_CFG_CLASS_CODE, &class_code);
-    axiado_pcie_cfg_read(port, 0x1, 0x0, 0x0, PCI_CFG_VENDOR_ID, &vendor_id);
+    axiado_pcie_cfg_read(c, 0x1, 0x0, 0x0, PCI_CFG_CLASS_CODE, &class_code);
+    axiado_pcie_cfg_read(c, 0x1, 0x0, 0x0, PCI_CFG_VENDOR_ID, &vendor_id);
     printf("BFM Vendor Id: 0x%x - Class Code: 0x%x\n\r", vendor_id, class_code);
 
     axiado_pcie_intr_status_print(pcie);
@@ -1975,7 +1980,7 @@ static int axiado_pcie_debug_print(u8 port)
     return 0;
 }
 
-int axiado_pcie_get_regions(u8 port,
+static int axiado_pcie_get_regions(struct ax_pcie_ctrl *c,
         struct ax_pci_region **regions,
         int *region_cnt)
 {
@@ -1984,7 +1989,7 @@ int axiado_pcie_get_regions(u8 port,
     if (!regions || !region_cnt)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -1994,7 +1999,7 @@ int axiado_pcie_get_regions(u8 port,
     return 0;
 }
 
-struct ax_pcie_msi *axiado_pcie_request_msi_handle(u8 port, 
+static struct ax_pcie_msi *axiado_pcie_request_msi_handle(struct ax_pcie_ctrl *c, 
         interrupt_handler_t *handler, 
         void *arg, 
         u8 nr_vectors)
@@ -2012,7 +2017,7 @@ struct ax_pcie_msi *axiado_pcie_request_msi_handle(u8 port,
     if (nr_vectors & (nr_vectors - 1))
         return NULL;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return NULL;
 
@@ -2071,7 +2076,7 @@ struct ax_pcie_msi *axiado_pcie_request_msi_handle(u8 port,
     msi = &pcie->msi[base];
 
     printf("PCIe MSI vectors allocated:\n");
-    printf("  port       = %u\n", port);
+    printf("  port       = %u\n", c->desc->id);
     printf("  base vector= %u\n", base);
     printf("  count      = %u\n", nr_vectors);
     printf("  MME        = %u\n", mme);
@@ -2087,13 +2092,13 @@ struct ax_pcie_msi *axiado_pcie_request_msi_handle(u8 port,
  * endpoint as @address / @data.  The endpoint's MSI must already be
  * disabled.  Returns -ENOENT if no allocated group matches.
  */
-int axiado_pcie_release_msi_handle(u8 port, u64 address, u16 data)
+static int axiado_pcie_release_msi_handle(struct ax_pcie_ctrl *c, u64 address, u16 data)
 {
     struct axiado_pcie *pcie;
     struct ax_pcie_msi *msi;
     u32 vec, i, n;
 
-    pcie = axiado_pcie_get_port(port);
+    pcie = c->priv;
     if (!pcie)
         return -AX_PCIE_ERR_INVALID_PARAM;
 
@@ -2119,7 +2124,8 @@ int axiado_pcie_release_msi_handle(u8 port, u64 address, u16 data)
     return -AX_PCIE_ERR_MSI;
 }
 
-struct ax_pcie_ops pcie = {
+static const struct ax_pcie_ops axiado_pcie_ops = {
+    .probe = axiado_pcie_probe,
     .init = axiado_pcie_init,
     .get_regions = axiado_pcie_get_regions,
     .cfg_read = axiado_pcie_cfg_read,
@@ -2135,4 +2141,10 @@ struct ax_pcie_ops pcie = {
     .set_msi = axiado_pcie_trigger_msi,
     .ep_outbound = axiado_pcie_ep_outbound,
     /* .set_msix = axiado_pcie_trigger_msix, */
+};
+
+const struct ax_pcie_driver axiado_pcie_driver = {
+    .name = "axiado-pcie",
+    .ops = &axiado_pcie_ops,
+    .priv_size = sizeof(struct axiado_pcie),
 };

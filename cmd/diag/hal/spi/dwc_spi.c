@@ -14,7 +14,6 @@
 #include "ax_diag.h"
 
 #include "ax_spi.h"
-#include "ax_pinmux.h"
 
 #include "dwc_spi.h"
 #include "dwc_spi_regs.h"
@@ -23,15 +22,12 @@
 #define RX_FIFO_SZ 0x4 
 
 #define SPI_NDF_SIZE(len, dfs) ((len) ? (((len * 8) / (dfs + 1)) - 1) : 0)
-#define CONFIG_SPI_CLK 400000000
 
 #ifndef MIN
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
 #endif /* #ifndef MIN */
 
 #define READ_FLASH_STATUS_CMD 0x70
-
-#define SPI_MAX_DEV 7
 
 #define DUMMY_VAL   0x0
 
@@ -42,6 +38,7 @@ struct spi_ctrl_t {
     void __iomem *base; 
     uint32_t chipsel; 
     uint32_t speed; 
+    uint32_t ref_clk_hz;
     uint8_t is_ctrl; 
     uint8_t is_dws; 
     uint8_t mode;
@@ -49,30 +46,6 @@ struct spi_ctrl_t {
     uint8_t rxbuf[RX_FIFO_SZ] __attribute__((aligned(4)));
     u32 fifo_len;
 };
-static struct spi_ctrl_t spi_dev;
-
-static void __iomem *spi_get_base(unsigned int bus)
-{
-    if (bus > SPI_MAX_DEV || bus == 4)
-        return NULL;
-
-    switch (bus) {
-        case 0:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_0;
-        case 1:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_1;
-        case 2:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_2;
-        case 3:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_3;
-        case 5:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_5;
-        case 6:
-            return (void __iomem *)AX3000_CSR_BASE_ADRS_SPI_6;
-        default:
-            return NULL;
-    }
-}
 
 #define SPI_FLUSH_TIMEOUT_MS	100
 
@@ -305,12 +278,12 @@ static int spi_controller_set_speed(struct spi_ctrl_t *spi)
 
     /* Set clock divider */
     u16 clk_div;
-    clk_div = CONFIG_SPI_CLK / spi->speed;
+    clk_div = spi->ref_clk_hz / spi->speed;
     clk_div /= 2;
     clk_div = (clk_div + 1) & 0xfffe;
     writel(clk_div, spi->base + BAUDR);
 
-    printf("%s: speed=%d clk_div=0x%x\n", __func__, CONFIG_SPI_CLK, clk_div);
+    printf("%s: speed=%d clk_div=0x%x\n", __func__, spi->ref_clk_hz, clk_div);
 
     /* Enable SSI */
     writel(0x1, spi->base + SSIENR);
@@ -327,31 +300,31 @@ static int spi_controller_set_mode(struct spi_ctrl_t *spi)
     writel(0x0, spi->base + SSIENR);
 
     switch (spi->mode) {
-        case SPI_MODE_0:
+        case AX_SPI_MODE_0:
             /* SPOL = 0, SCPH = 0  */
             clrbits_le32(spi->base + CTRLR0, SPI_CTRL0_SCPH);
             clrbits_le32(spi->base + CTRLR0, SPI_CTRL0_SPOL);
             break;
 
-        case SPI_MODE_1:
+        case AX_SPI_MODE_1:
             /* SPOL = 0, SCPH = 1  */
             setbits_le32(spi->base + CTRLR0, SPI_CTRL0_SCPH);
             clrbits_le32(spi->base + CTRLR0, SPI_CTRL0_SPOL);
             break;
 
-        case SPI_MODE_2:
+        case AX_SPI_MODE_2:
             /* SPOL = 1, SCPH = 0 */
             clrbits_le32(spi->base + CTRLR0, SPI_CTRL0_SCPH);
             setbits_le32(spi->base + CTRLR0, SPI_CTRL0_SPOL);
             break;
 
-        case SPI_MODE_3:
+        case AX_SPI_MODE_3:
             /* SPOL = 1, SCPH = 1 */
             setbits_le32(spi->base + CTRLR0, SPI_CTRL0_SCPH);
             setbits_le32(spi->base + CTRLR0, SPI_CTRL0_SPOL);
             break;
 
-        case SPI_INVALID_MODE:
+        case AX_SPI_MODE_INVALID:
         default:
             printf("Invalid SPI mode: %d", spi->mode);
             return -EINVAL;
@@ -567,25 +540,28 @@ static int spi_controller_xfer(struct spi_ctrl_t *spi, const uint8_t *src, size_
     return 0;
 }
 
-static int dw_spi_init(unsigned int bus) 
+static int dw_spi_probe(struct ax_spi_ctrl *c)
 {
+    struct spi_ctrl_t *spi = c->priv;
+
+    spi->base = c->base;
+    spi->ref_clk_hz = c->desc->ref_clk_hz;
+
+    return 0;
+}
+
+static int dw_spi_init(struct ax_spi_ctrl *c)
+{
+    struct spi_ctrl_t *spi = c->priv;
     int ret;
     u32 version;
-    char name[5];
 
-    spi_dev.base = spi_get_base(bus);
-    if (!spi_dev.base)
-        return -EINVAL;
-
-    sprintf(name, "SPI%d", bus);
-    ax_pinmux_set_state(name);
-
-    version = readl(spi_dev.base + SSIC_VERSION_ID);
+    version = readl(spi->base + SSIC_VERSION_ID);
     printf("SPI_%d:0x%8p ssi_version_id=%c.%c%c%c\n",
-            bus, spi_dev.base,
+            c->desc->id, spi->base,
             version >> 24, version >> 16, version >> 8, version);
 
-    ret = spi_controller_init(&spi_dev);
+    ret = spi_controller_init(spi);
     if (ret) {
         printf("spi controller init failed\n");
     }
@@ -593,16 +569,12 @@ static int dw_spi_init(unsigned int bus)
     return ret;
 }
 
-static int dw_spi_xfer(unsigned int bus, unsigned int tx_len, const void *dout, 
-        unsigned int rx_len, void *din) 
+static int dw_spi_xfer(struct ax_spi_ctrl *c, unsigned int tx_len, const void *dout,
+        unsigned int rx_len, void *din)
 {
     int ret;
 
-    spi_dev.base = spi_get_base(bus);
-    if (!spi_dev.base)
-        return -EINVAL;
-
-    ret = spi_controller_xfer(&spi_dev, dout, tx_len, din, rx_len);
+    ret = spi_controller_xfer(c->priv, dout, tx_len, din, rx_len);
     if (ret) {
         printf("spi_controller_xfer failed\n");
     }
@@ -610,16 +582,13 @@ static int dw_spi_xfer(unsigned int bus, unsigned int tx_len, const void *dout,
     return ret;
 }
 
-static int dw_spi_set_speed(unsigned int bus, uint hz)
+static int dw_spi_set_speed(struct ax_spi_ctrl *c, uint hz)
 {
+    struct spi_ctrl_t *spi = c->priv;
     int ret;
 
-    spi_dev.base = spi_get_base(bus);
-    if (!spi_dev.base)
-        return -EINVAL;
-
-    spi_dev.speed = hz;
-    ret = spi_controller_set_speed(&spi_dev);
+    spi->speed = hz;
+    ret = spi_controller_set_speed(spi);
     if (ret) {
         printf("spi controller set speed failed\n");
     }
@@ -627,16 +596,13 @@ static int dw_spi_set_speed(unsigned int bus, uint hz)
     return ret;
 }
 
-static int dw_spi_set_cs(unsigned int bus, uint cs)
+static int dw_spi_set_cs(struct ax_spi_ctrl *c, uint cs)
 {
+    struct spi_ctrl_t *spi = c->priv;
     int ret;
 
-    spi_dev.base = spi_get_base(bus);
-    if (!spi_dev.base)
-        return -EINVAL;
-
-    spi_dev.chipsel = cs;
-    ret = spi_controller_set_cs(&spi_dev);
+    spi->chipsel = cs;
+    ret = spi_controller_set_cs(spi);
     if (ret) {
         printf("spi controller set slave failed\n");
     }
@@ -644,16 +610,13 @@ static int dw_spi_set_cs(unsigned int bus, uint cs)
     return ret;
 }
 
-static int dw_spi_set_mode(unsigned int bus, uint mode)
+static int dw_spi_set_mode(struct ax_spi_ctrl *c, uint mode)
 {
+    struct spi_ctrl_t *spi = c->priv;
     int ret;
 
-    spi_dev.base = spi_get_base(bus);
-    if (!spi_dev.base)
-        return -EINVAL;
-
-    spi_dev.mode = mode;
-    ret = spi_controller_set_mode(&spi_dev);
+    spi->mode = mode;
+    ret = spi_controller_set_mode(spi);
     if (ret) {
         printf("spi controller set mode failed\n");
     }
@@ -661,10 +624,17 @@ static int dw_spi_set_mode(unsigned int bus, uint mode)
     return ret;
 }
 
-struct ax_spi_ops spi = {
+static const struct ax_spi_ops dwc_spi_ops = {
+    .probe = dw_spi_probe,
     .init = dw_spi_init,
     .set_speed = dw_spi_set_speed,
     .set_cs = dw_spi_set_cs,
     .set_mode = dw_spi_set_mode,
     .xfer = dw_spi_xfer,
+};
+
+const struct ax_spi_driver dwc_spi_driver = {
+    .name = "dwc-ssi",
+    .ops = &dwc_spi_ops,
+    .priv_size = sizeof(struct spi_ctrl_t),
 };

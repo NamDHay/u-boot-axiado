@@ -194,81 +194,6 @@ struct smmu_dev {
     uint pt_num;
 };
 
-#define SMMU_DEV(_name, _base, _end) \
-    { .name = _name, .base = _base, .size = (_end) - (_base) + 1 }
-
-/*
- * The DISP block also serves the GPU, SP serves eMMC and SDIO, and ML<n>
- * serves the ML<n> M55 and NPUs (see smmu_clients[]). "user" has no base
- * until ax_mmu_set_base() gives it one.
- */
-static struct smmu_dev smmu_devs[] = {
-    SMMU_DEV("dma", AX3000_CSR_BASE_ADRS_SMMU, AX3000_CSR_END_ADRS_SMMU),
-    SMMU_DEV("sp", AX3000_CSR_BASE_SP_SMMU, AX3000_CSR_BASE_SP_SMMU + 0xffff),
-    SMMU_DEV("disp", AX3000_CSR_BASE_DISP_SMMU, AX3000_CSR_END_DISP_SMMU),
-    SMMU_DEV("usb", AX3000_CSR_BASE_USB_SMMU, AX3000_CSR_END_USB_SMMU),
-    SMMU_DEV("hcp", AX3000_CSR_BASE_HCP_SMMU, AX3000_CSR_END_HCP_SMMU),
-    /* SMMU_DEV("fwl", AX3000_CSR_BASE_FWL_SMMU, AX3000_CSR_END_FWL_SMMU), */
-    /* SMMU_DEV("pcie_x2", AX3000_CSR_BASE_PCIE_X2_SMMU, */
-    /*          AX3000_CSR_END_PCIE_X2_SMMU), */
-    /* SMMU_DEV("pcie_x1", AX3000_CSR_BASE_PCIE_X1_SMMU, */
-    /*          AX3000_CSR_END_PCIE_X1_SMMU), */
-    /* SMMU_DEV("ml0", AX3000_CSR_BASE_ML0_SMMU, AX3000_CSR_END_ML0_SMMU), */
-    /* SMMU_DEV("ml1", AX3000_CSR_BASE_ML1_SMMU, AX3000_CSR_END_ML1_SMMU), */
-    /* SMMU_DEV("ml2", AX3000_CSR_BASE_ML2_SMMU, AX3000_CSR_END_ML2_SMMU), */
-    /* SMMU_DEV("ml3", AX3000_CSR_BASE_ML3_SMMU, AX3000_CSR_END_ML3_SMMU), */
-    /* SMMU_DEV("r52", AX3000_CSR_BASE_ADRS_R52_SMMU, */
-    /*          AX3000_CSR_BASE_ADRS_R52_SMMU + 0xffff), */
-    /* { .name = "user" }, */
-};
-
-/* DMA clients, from ax_smmu_ip_2_base_address() / ax_smmu_ip_2_stream_id() */
-static const struct {
-    const char *name;
-    phys_addr_t base;
-    u8 sid;
-} smmu_clients[] = {
-    { "disp",     AX3000_CSR_BASE_DISP_SMMU,    1 },
-    { "gpu",      AX3000_CSR_BASE_DISP_SMMU,    0 },
-    { "dma",      AX3000_CSR_BASE_ADRS_SMMU,    0 },
-    { "fwl",      AX3000_CSR_BASE_FWL_SMMU,     0 },
-    { "fwl_m55",  AX3000_CSR_BASE_FWL_SMMU,     1 },
-    { "hcp",      AX3000_CSR_BASE_HCP_SMMU,     0 },
-    { "ml0_m55",  AX3000_CSR_BASE_ML0_SMMU,     0 },
-    { "ml0_npu0", AX3000_CSR_BASE_ML0_SMMU,     1 },
-    { "ml0_npu1", AX3000_CSR_BASE_ML0_SMMU,     2 },
-    { "ml1_m55",  AX3000_CSR_BASE_ML1_SMMU,     0 },
-    { "ml1_npu0", AX3000_CSR_BASE_ML1_SMMU,     1 },
-    { "ml1_npu1", AX3000_CSR_BASE_ML1_SMMU,     2 },
-    { "ml2_m55",  AX3000_CSR_BASE_ML2_SMMU,     0 },
-    { "ml2_npu0", AX3000_CSR_BASE_ML2_SMMU,     1 },
-    { "ml2_npu1", AX3000_CSR_BASE_ML2_SMMU,     2 },
-    { "ml3_m55",  AX3000_CSR_BASE_ML3_SMMU,     0 },
-    { "ml3_npu0", AX3000_CSR_BASE_ML3_SMMU,     1 },
-    { "ml3_npu1", AX3000_CSR_BASE_ML3_SMMU,     2 },
-    { "pcie_x1",  AX3000_CSR_BASE_PCIE_X1_SMMU, 0 },
-    { "pcie_x2",  AX3000_CSR_BASE_PCIE_X2_SMMU, 0 },
-    { "emmc",     AX3000_CSR_BASE_SP_SMMU,      0 },
-    { "sdio",     AX3000_CSR_BASE_SP_SMMU,      1 },
-    { "usb3_0",   AX3000_CSR_BASE_USB_SMMU,     0 },
-    { "usb3_1",   AX3000_CSR_BASE_USB_SMMU,     1 },
-    { "usb2_0",   AX3000_CSR_BASE_USB_SMMU,     2 },
-    { "usb2_1",   AX3000_CSR_BASE_USB_SMMU,     3 },
-    { "usb2_2",   AX3000_CSR_BASE_USB_SMMU,     4 },
-    { "usb2_3",   AX3000_CSR_BASE_USB_SMMU,     5 },
-#ifdef AX3000_CSR_BASE_ADRS_R52_SMMU
-    { "r52",      AX3000_CSR_BASE_ADRS_R52_SMMU, 6 },
-#endif
-};
-
-static struct smmu_dev *smmu_get(uint id)
-{
-    if (id >= ARRAY_SIZE(smmu_devs) || !smmu_devs[id].base)
-        return NULL;
-
-    return &smmu_devs[id];
-}
-
 static phys_addr_t smmu_reg(const struct smmu_dev *dev, ulong off)
 {
     return dev->base + off;
@@ -464,9 +389,9 @@ static u8 smmu_decode_size(u32 enc)
     return smmu_addr_bits[min_t(u32, enc, ARRAY_SIZE(smmu_addr_bits) - 1)];
 }
 
-static int smmu_probe(uint id, struct ax_mmu_info *info)
+static int smmu_read_info(struct ax_mmu_ctrl *c, struct ax_mmu_info *info)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     int ret;
     uint i;
 
@@ -514,7 +439,7 @@ static int smmu_probe(uint id, struct ax_mmu_info *info)
  * TTBR, MAIR, CB on. The CB is set up before the SMR becomes valid, so no
  * transaction reaches a half-programmed context bank.
  */
-static int smmu_set_stream(uint id, uint cb, u32 sid,
+static int smmu_set_stream(struct ax_mmu_ctrl *c, uint cb, u32 sid,
                            enum ax_mmu_stream_mode mode)
 {
     static const u8 s2cr_type[] = {
@@ -523,7 +448,7 @@ static int smmu_set_stream(uint id, uint cb, u32 sid,
         [AX_MMU_STREAM_TRANSLATE] = S2CR_TYPE_TRANS,
         [AX_MMU_STREAM_OFF] = S2CR_TYPE_BYPASS,
     };
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
 
     if (!dev || mode > AX_MMU_STREAM_OFF)
         return -EINVAL;
@@ -633,9 +558,9 @@ static int smmu_map_one(struct smmu_dev *dev, uint cb, u64 iova, u64 pa,
     return 0;
 }
 
-static int smmu_map(uint id, uint cb, u64 iova, u64 pa, u64 size, u32 prot)
+static int smmu_map(struct ax_mmu_ctrl *c, uint cb, u64 iova, u64 pa, u64 size, u32 prot)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     u64 attr, done = 0;
     int ret = 0;
 
@@ -675,9 +600,9 @@ static int smmu_map(uint id, uint cb, u64 iova, u64 pa, u64 size, u32 prot)
  * The level 1 table stays allocated (empty) because an enabled context bank
  * may still point at it.
  */
-static int smmu_unmap_all(uint id, uint cb)
+static int smmu_unmap_all(struct ax_mmu_ctrl *c, uint cb)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     u64 *pgd;
     int ret;
 
@@ -705,10 +630,10 @@ static int smmu_unmap_all(uint id, uint cb)
     return 0;
 }
 
-static int smmu_lookup(uint id, uint cb, u64 iova, u64 *pa, u64 *size,
+static int smmu_lookup(struct ax_mmu_ctrl *c, uint cb, u64 iova, u64 *pa, u64 *size,
                        u32 *prot)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     u64 *tbl, val, sz;
     uint shift;
 
@@ -755,10 +680,10 @@ static int smmu_lookup(uint id, uint cb, u64 iova, u64 *pa, u64 *size,
 
 /* ---- Hardware translation (ATOS) --------------------------------------- */
 
-static int smmu_translate(uint id, uint cb, u64 iova, bool write, u64 *pa,
+static int smmu_translate(struct ax_mmu_ctrl *c, uint cb, u64 iova, bool write, u64 *pa,
                           u64 *par)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     u64 val;
     u32 atsr;
     int ret;
@@ -797,9 +722,9 @@ static int smmu_translate(uint id, uint cb, u64 iova, bool write, u64 *pa,
 
 /* ---- Faults ------------------------------------------------------------ */
 
-static int smmu_read_fault(uint id, struct ax_mmu_fault *f)
+static int smmu_read_fault(struct ax_mmu_ctrl *c, struct ax_mmu_fault *f)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     u32 fsr;
     uint cb;
 
@@ -839,9 +764,9 @@ static int smmu_read_fault(uint id, struct ax_mmu_fault *f)
     return 0;
 }
 
-static int smmu_set_usf(uint id, bool fault)
+static int smmu_set_usf(struct ax_mmu_ctrl *c, bool fault)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     phys_addr_t reg;
 
     if (!dev)
@@ -869,9 +794,9 @@ static void smmu_reset_streams(const struct smmu_dev *dev)
     }
 }
 
-static int smmu_deinit(uint id)
+static int smmu_deinit(struct ax_mmu_ctrl *c)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     int ret;
 
     if (!dev)
@@ -897,23 +822,23 @@ static int smmu_deinit(uint id)
  * TLBs, sCR1, then sCR0. Unlike the software driver, sCR0.USFCFG is left at
  * 0 so that the clients that are not set up keep working (see set_usf).
  */
-static int smmu_init(uint id)
+static int smmu_init(struct ax_mmu_ctrl *c)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     struct ax_mmu_info info;
     int ret;
 
     if (!dev)
         return -EINVAL;
 
-    ret = smmu_probe(id, &info);
+    ret = smmu_read_info(c, &info);
     if (ret) {
         printf("SMMU %s: no SMMUv2 at 0x%llx (IDR0 0x%08x, IDR1 0x%08x)\n",
                dev->name, (u64)dev->base, info.idr[0], info.idr[1]);
         return ret;
     }
 
-    ret = smmu_deinit(id);
+    ret = smmu_deinit(c);
     if (ret)
         return ret;
 
@@ -953,7 +878,7 @@ static int smmu_bist_step(const char *what, int ret)
 }
 
 /* Map a page and a block, walk them in software and in hardware */
-static int smmu_bist_s1(uint id, struct smmu_dev *dev, bool atos)
+static int smmu_bist_s1(struct ax_mmu_ctrl *c, struct smmu_dev *dev, bool atos)
 {
     static const struct {
         u64 iova;
@@ -973,23 +898,23 @@ static int smmu_bist_s1(uint id, struct smmu_dev *dev, bool atos)
         sid &= BIT(dev->sid_bits) - 1;
 
     for (i = 0; i < ARRAY_SIZE(maps) && !ret; i++)
-        ret = smmu_map(id, cb, maps[i].iova, maps[i].pa, maps[i].size,
+        ret = smmu_map(c, cb, maps[i].iova, maps[i].pa, maps[i].size,
                        AX_MMU_PROT_READ | AX_MMU_PROT_WRITE);
     if (smmu_bist_step("stage 1 map (4 KiB page, 2 MiB block)", ret))
         goto out;
 
     for (i = 0; i < ARRAY_SIZE(maps) && !ret; i++) {
-        ret = smmu_lookup(id, cb, maps[i].iova + off, &pa, NULL, NULL);
+        ret = smmu_lookup(c, cb, maps[i].iova + off, &pa, NULL, NULL);
         if (!ret && pa != maps[i].pa + off)
             ret = -EIO;
     }
-    if (!ret && smmu_lookup(id, cb, maps[0].iova + SZ_4K, &pa, NULL, NULL) !=
+    if (!ret && smmu_lookup(c, cb, maps[0].iova + SZ_4K, &pa, NULL, NULL) !=
         -ENOENT)
         ret = -EIO;
     if (smmu_bist_step("stage 1 software table walk", ret))
         goto out;
 
-    ret = smmu_set_stream(id, cb, sid, AX_MMU_STREAM_TRANSLATE);
+    ret = smmu_set_stream(c, cb, sid, AX_MMU_STREAM_TRANSLATE);
     if (smmu_bist_step("stream to context bank (SMR, S2CR, CB)", ret))
         goto out;
 
@@ -999,7 +924,7 @@ static int smmu_bist_s1(uint id, struct smmu_dev *dev, bool atos)
     }
 
     for (i = 0; i < ARRAY_SIZE(maps) && !ret; i++) {
-        ret = smmu_translate(id, cb, maps[i].iova + off, false, &pa, &par);
+        ret = smmu_translate(c, cb, maps[i].iova + off, false, &pa, &par);
         if (ret == -EFAULT)
             printf("SMMU %s: ATOS fault, PAR 0x%016llx\n", dev->name, par);
         else if (!ret && pa != maps[i].pa + off) {
@@ -1012,13 +937,13 @@ static int smmu_bist_s1(uint id, struct smmu_dev *dev, bool atos)
         goto out;
 
     /* An address that is not mapped must fault */
-    ret = smmu_translate(id, cb, maps[0].iova + SZ_4K, false, &pa, &par);
+    ret = smmu_translate(c, cb, maps[0].iova + SZ_4K, false, &pa, &par);
     ret = ret == -EFAULT ? 0 : (ret ?: -EIO);
     smmu_bist_step("ATOS fault on an unmapped address", ret);
 
 out:
-    smmu_set_stream(id, cb, sid, AX_MMU_STREAM_OFF);
-    smmu_unmap_all(id, cb);
+    smmu_set_stream(c, cb, sid, AX_MMU_STREAM_OFF);
+    smmu_unmap_all(c, cb);
 
     return ret;
 }
@@ -1031,9 +956,9 @@ out:
  *   4. no global or context fault is left.
  * The SMMU is disabled again at the end unless it was initialised before.
  */
-static int smmu_bist(uint id)
+static int smmu_bist(struct ax_mmu_ctrl *c)
 {
-    struct smmu_dev *dev = smmu_get(id);
+    struct smmu_dev *dev = c->priv;
     struct ax_mmu_info info;
     struct ax_mmu_fault f;
     bool was_init;
@@ -1044,13 +969,13 @@ static int smmu_bist(uint id)
 
     was_init = dev->initialized;
 
-    ret = smmu_bist_step("ID registers", smmu_probe(id, &info));
+    ret = smmu_bist_step("ID registers", smmu_read_info(c, &info));
     if (ret)
         return ret;
 
     if (!was_init) {
         ret = smmu_bist_step("bring-up (faults, TLB, sCR1, SMR, sCR0)",
-                             smmu_init(id));
+                             smmu_init(c));
         if (ret)
             return ret;
     }
@@ -1058,12 +983,12 @@ static int smmu_bist(uint id)
     ret = smmu_bist_step("TLB invalidate and sync", smmu_invalidate_tlb(dev));
 
     if (!ret && dev->s1)
-        ret = smmu_bist_s1(id, dev, info.atos);
+        ret = smmu_bist_s1(c, dev, info.atos);
     else if (!ret)
         printf("  %-44s SKIP (not supported)\n", "stage 1");
 
     if (!ret) {
-        rc = smmu_read_fault(id, &f);
+        rc = smmu_read_fault(c, &f);
         if (rc > 0) {
             printf("SMMU %s: %s fault FSR 0x%08x SID %u\n", dev->name,
                    f.global ? "global" : "context", f.fsr, f.sid);
@@ -1073,7 +998,7 @@ static int smmu_bist(uint id)
     }
 
     if (!was_init) {
-        rc = smmu_bist_step("disable", smmu_deinit(id));
+        rc = smmu_bist_step("disable", smmu_deinit(c));
         ret = ret ?: rc;
     }
 
@@ -1082,24 +1007,25 @@ static int smmu_bist(uint id)
 
 /* ---- Instance table ops ------------------------------------------------ */
 
-static int smmu_count(void)
+/* Probe: the instance data comes from the SoC map */
+static int smmu_probe(struct ax_mmu_ctrl *c)
 {
-    return ARRAY_SIZE(smmu_devs);
+    struct smmu_dev *dev = c->priv;
+
+    dev->name = c->desc->name;
+    dev->base = c->desc->base;
+    dev->size = c->desc->size;
+
+    return 0;
 }
 
-static const char *smmu_name(uint id)
+static int smmu_set_base(struct ax_mmu_ctrl *c, phys_addr_t base)
 {
-    return id < ARRAY_SIZE(smmu_devs) ? smmu_devs[id].name : NULL;
-}
+    struct smmu_dev *dev = c->priv;
 
-static int smmu_set_base(uint id, phys_addr_t base)
-{
-    struct smmu_dev *dev;
-
-    if (id >= ARRAY_SIZE(smmu_devs) || !base || (base & (SZ_4K - 1)))
+    if (!base || (base & (SZ_4K - 1)))
         return -EINVAL;
 
-    dev = &smmu_devs[id];
     if (dev->initialized)
         return -EBUSY;
 
@@ -1109,33 +1035,11 @@ static int smmu_set_base(uint id, phys_addr_t base)
     return 0;
 }
 
-/* -ENODEV when the client's SMMU is not in smmu_devs[] */
-static int smmu_client(uint idx, struct ax_mmu_client *client)
-{
-    uint i;
-
-    if (idx >= ARRAY_SIZE(smmu_clients))
-        return -ENOENT;
-
-    client->name = smmu_clients[idx].name;
-    client->sid = smmu_clients[idx].sid;
-    for (i = 0; i < ARRAY_SIZE(smmu_devs); i++) {
-        if (smmu_devs[i].base == smmu_clients[idx].base) {
-            client->smmu = i;
-            return 0;
-        }
-    }
-
-    return -ENODEV;
-}
-
-struct ax_mmu_ops mmu = {
-    .count = smmu_count,
-    .name = smmu_name,
-    .set_base = smmu_set_base,
-    .client = smmu_client,
-
+static const struct ax_mmu_ops axiado_mmu_ops = {
     .probe = smmu_probe,
+    .set_base = smmu_set_base,
+
+    .read_info = smmu_read_info,
     .init = smmu_init,
     .deinit = smmu_deinit,
     .set_usf = smmu_set_usf,
@@ -1149,4 +1053,10 @@ struct ax_mmu_ops mmu = {
     .read_fault = smmu_read_fault,
 
     .bist = smmu_bist,
+};
+
+const struct ax_mmu_driver axiado_mmu_driver = {
+    .name = "axiado-smmu",
+    .ops = &axiado_mmu_ops,
+    .priv_size = sizeof(struct smmu_dev),
 };

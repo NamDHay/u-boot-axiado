@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * A0 I3C instances (data only). IRQ numbers: same as Ultra (Kirkwood_Interrupts_revB.md, "A53 GIC" sheet)
+ */
+
+#include "ax_diag.h"
+#include "ax_i3c.h"
+#include "cdns_i3c.h"
+
+AX_I3C_DESC(0, AX3000_CSR_BASE_ADRS_I2C_0, 108, "I3C0", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(1, AX3000_CSR_BASE_ADRS_I2C_1, 109, "I3C1", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(2, AX3000_CSR_BASE_ADRS_I2C_2, 110, "I3C2", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(3, AX3000_CSR_BASE_ADRS_I2C_3, 111, "I3C3", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(4, AX3000_CSR_BASE_ADRS_I2C_4, 112, "I3C4", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(5, AX3000_CSR_BASE_ADRS_I2C_5, 113, "I3C5", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(6, AX3000_CSR_BASE_ADRS_I2C_6, 114, "I3C6", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(7, AX3000_CSR_BASE_ADRS_I2C_7, 115, "I3C7", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(8, AX3000_CSR_BASE_ADRS_I2C_8, 116, "I3C8", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(9, AX3000_CSR_BASE_ADRS_I2C_9, 117, "I3C9", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(10, AX3000_CSR_BASE_ADRS_I2C_10, 118, "I3C10", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(11, AX3000_CSR_BASE_ADRS_I2C_11, 119, "I3C11", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(12, AX3000_CSR_BASE_ADRS_I2C_12, 120, "I3C12", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(13, AX3000_CSR_BASE_ADRS_I2C_13, 121, "I3C13", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(14, AX3000_CSR_BASE_ADRS_I2C_14, 122, "I3C14", 200000000, &cdns_i3c_driver);
+AX_I3C_DESC(15, AX3000_CSR_BASE_ADRS_I2C_15, 123, "I3C15", 200000000, &cdns_i3c_driver);

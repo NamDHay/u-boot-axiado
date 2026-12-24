@@ -2,9 +2,9 @@
 /*
  * Copyright (c) 2021-2026 Axiado Corporation (or its affiliates).
  *
- * mk: mK U-Boot that runs entirely from the 2 MiB A35 on-chip SRAM (OCM0-3)
- * at 0x80200000, with no relocation (CONFIG_SKIP_RELOCATE). There is no DDR
- * on mk: the only RAM is the 2 MiB OCM. Addresses: doc/mK_Base_addr.md.
+ * mk: mK U-Boot that runs entirely from the A35 on-chip SRAM (OCM0-3), from the
+ * CPU reset address 0x80202000 up, with no relocation (CONFIG_SKIP_RELOCATE). There is no DDR
+ * on mk: the only RAM is this OCM (2 MiB - 8 KiB). Addresses: doc/mK_Base_addr.md.
  */
 
 #ifndef __MK_H
@@ -23,8 +23,10 @@
 /*
  * A35 OCM (AX3000_MEM_BASE_ADRS_OCM0-3): 0x80200000 - 0x803FFFFF
  *
- *   0x80200000  U-Boot image (text/rodata/data, then rela.dyn + appended DTB)
- *               with .bss overlaying rela.dyn
+ *   0x80200000  8 KiB below the CPU reset address, not part of U-Boot's RAM
+ *   0x80202000  CPU reset address = CONFIG_TEXT_BASE: U-Boot image
+ *               (text/rodata/data, then rela.dyn + appended DTB) with .bss
+ *               overlaying rela.dyn
  *      ...      final stack (grows down), fdt copy, gd, bd, malloc heap,
  *               MMU tables: placed by board_init_f() going down from ram_top
  *   0x803F0000  ram_top. Everything above it is never handed to U-Boot:
@@ -36,8 +38,8 @@
  * reservations, so the layout keeps working as the image grows.
  * u-boot.lds asserts that the image leaves room below the heap.
  */
-#define MK_OCM_BASE		0x80200000
-#define MK_OCM_SIZE		SZ_2M
+#define MK_OCM_BASE		0x80202000
+#define MK_OCM_SIZE		(SZ_2M - 0x2000)
 #define MK_OCM_RSVD_SIZE	SZ_64K
 #define MK_OCM_DIAG_REC_SIZE	SZ_16K
 
@@ -56,10 +58,6 @@
 #ifdef CONFIG_BOOTARGS
 #undef CONFIG_BOOTARGS
 #endif
-#define CONFIG_BOOTARGS			"console=ttyPS3,115200 " \
-					"earlycon " \
-					"hugepages=16 root=/dev/ram rw " \
-					"phram.phram=ramrofs"
 
 #define CFG_SYS_BAUDRATE_TABLE	\
 	{ 4800, 9600, 19200, 38400, 57600, 115200 }

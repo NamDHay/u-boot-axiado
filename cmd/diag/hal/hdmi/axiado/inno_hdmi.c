@@ -21,33 +21,33 @@
 #define HDMI_BIST_TIMEOUT_MS	10000
 #define HDMI_BIST_POLL_US	1000
 
-static int inno_hdmi_power_on(void)
+static int inno_hdmi_power_on(struct ax_hdmi_phy_ctrl *c)
 {
-    void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
+    void __iomem *base_addr = c->base;
 
 	writel(HDMI_SYS_PWR_ON, base_addr + HDMI_SYS_CTRL);
     return 0;
 }
 
-static int inno_hdmi_power_off(void)
+static int inno_hdmi_power_off(struct ax_hdmi_phy_ctrl *c)
 {
-    void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
+    void __iomem *base_addr = c->base;
 
 	writel(HDMI_SYS_PWR_LOW, base_addr + HDMI_SYS_CTRL);
     return 0;
 }
 
-static int inno_hdmi_reset(void)
+static int inno_hdmi_reset(struct ax_hdmi_phy_ctrl *c)
 {
-    inno_hdmi_power_off();
+    inno_hdmi_power_off(c);
 	mdelay(100);
-    inno_hdmi_power_on();
+    inno_hdmi_power_on(c);
     return 0;
 }
 
-static int inno_hdmi_video_bist(void)
+static int inno_hdmi_video_bist(struct ax_hdmi_phy_ctrl *c)
 {
-    void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_HDMI;
+    void __iomem *base_addr = c->base;
     u32 val;
     int ret;
 
@@ -140,9 +140,9 @@ static int inno_hdmi_video_bist(void)
     return 0;
 }
 
-static int inno_hdmi_phy_bist(void)
+static int inno_hdmi_phy_bist(struct ax_hdmi_phy_ctrl *c)
 {
-    void __iomem *base_addr = AX3000_CSR_BASE_ADRS_DSUB_LOCAL;
+    void __iomem *base_addr = c->base2;
     u32 reg = 0;
     int ret;
 
@@ -195,25 +195,25 @@ static int inno_hdmi_phy_bist(void)
     return -EAGAIN;
 }
 
-static int inno_hdmi_bist(void)
+static int inno_hdmi_bist(struct ax_hdmi_phy_ctrl *c)
 {
     int ret;
 #ifdef CONFIG_AXIADO_AX3005
     printf("Start HDMI BIST test\n");
-    ret = inno_hdmi_phy_bist();
+    ret = inno_hdmi_phy_bist(c);
     if (ret)
         return ret;
 #endif
 
     printf("Start HDMI VIDEO BIST test\n");
-    ret = inno_hdmi_video_bist();
+    ret = inno_hdmi_video_bist(c);
     if (ret)
         return ret;
 
     return 0;
 }
 
-struct ax_hdmi_phy_ops hdmi_phy = {
+static const struct ax_hdmi_phy_ops inno_hdmi_ops = {
     .reset = inno_hdmi_reset,
     /* .init = , */
     /* .deinit = , */
@@ -223,4 +223,9 @@ struct ax_hdmi_phy_ops hdmi_phy = {
     /* .set_mode = , */
 
     .bist = inno_hdmi_bist,
+};
+
+const struct ax_hdmi_phy_driver inno_hdmi_driver = {
+    .name = "inno-hdmi",
+    .ops = &inno_hdmi_ops,
 };

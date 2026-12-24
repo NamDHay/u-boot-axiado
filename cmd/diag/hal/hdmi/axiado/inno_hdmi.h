@@ -1,6 +1,9 @@
 #ifndef __HDMI_H__
 #define __HDMI_H__
 
+struct ax_hdmi_phy_driver;
+extern const struct ax_hdmi_phy_driver inno_hdmi_driver;
+
 #define AX3000_CSR_BASE_ADRS_DSUB_LOCAL  (void __iomem *)AX3000_CSR_BASE_ADRS_DSUB + 0x1C00llu
 #define AX3000_CSR_BASE_ADRS_DSUB_DPHY   (void __iomem *)AX3000_CSR_BASE_ADRS_DSUB + 0x1800llu
 #define AX3000_CSR_BASE_ADRS_DSUB_HDMI   (void __iomem *)AX3000_CSR_BASE_ADRS_DSUB + 0x1000llu

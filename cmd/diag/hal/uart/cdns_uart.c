@@ -11,7 +11,7 @@
 
 #include "ax_diag.h"
 #include "ax_uart.h"
-#include "ax_pinmux.h"
+#include "cdns_uart.h"
 
 /* Candence UART register offsets */
 #define CDNS_UART_CNTR_REG		  0x0   // CONTROL REGISTER
@@ -65,106 +65,54 @@
 #define UART_CHANNEL_MODE_2	  BIT(9) /**< Local loopback mode */
 #define UART_CHANNEL_MODE_3	  (BIT(9) | BIT(8)) /**< Remote loopback mode */
 
-#define CONFIG_UART_CLK 125000000
-
-struct cdns_uart {
-    void __iomem *base;
-    int irq;
-};
-
-#if defined(CONFIG_TARGET_MK)
-/* IRQ numbers of the mK UARTs are not in the address map: .irq is unused */
-#define CONFIG_MAX_UART 6
-static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_1 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART0 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART1 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP1_UART_DEC },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_SP0_UART_DEC },
-};
-#elif defined(CONFIG_TARGET_SCM3005)
-#define CONFIG_MAX_UART 9
-static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0, .irq = 144 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_1, .irq = 145 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_2, .irq = 146 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART,   .irq = 202 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_4, .irq = 240 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_5, .irq = 241 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_6, .irq = 242 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_7, .irq = 243 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_8, .irq = 244 },
-};
-#elif defined(CONFIG_TARGET_SCM3000)
-#define CONFIG_MAX_UART 4
-static struct cdns_uart uart_dev[CONFIG_MAX_UART] = {
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_0, .irq = 144 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_1, .irq = 145 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART_2, .irq = 146 },
-    { .base = (void __iomem *)AX3000_CSR_BASE_ADRS_UART,   .irq = 146 },
-};
-#endif
-
 void cdns_uart_interrupt_handler(void *arg)
 {
-    struct cdns_uart *dev = arg;
+    struct ax_uart_ctrl *c = arg;
 
-    if (!dev)
+    if (!c)
         return;
 
-    readl(dev->base + CDNS_UART_CISR_REG);
+    readl(c->base + CDNS_UART_CISR_REG);
 }
 
-static int cdns_uart_init(unsigned instance) 
+static int cdns_uart_init(struct ax_uart_ctrl *c)
 {
-    if (instance >= CONFIG_MAX_UART)
-        return -EINVAL;
-
-    struct cdns_uart *dev = &uart_dev[instance];
     u32 val;
-    char name[8];
 
-    sprintf(name, "UART%d", instance);
-    ax_pinmux_set_state(name);
-
-    val = readl(dev->base + CDNS_UART_CNTR_REG);
+    val = readl(c->base + CDNS_UART_CNTR_REG);
     if (val & UART_CTRL_TX_ENABLE)
         return 0;
 
     /* Reset FIFOs */
     writel(UART_CTRL_RX_RST |
             UART_CTRL_TX_RST,
-            dev->base + CDNS_UART_CNTR_REG);
+            c->base + CDNS_UART_CNTR_REG);
 
-    irq_install_handler(dev->irq, cdns_uart_interrupt_handler, dev);
-    writel(0xFFFFFFFF, dev->base + CDNS_UART_IER_REG);
-    writel(0x3F, dev->base + CDNS_UART_RTR_REG);
-    writel(0x2, dev->base + CDNS_UART_TXFIFOTRL_REG);
+    irq_install_handler(c->desc->irq, cdns_uart_interrupt_handler, c);
+    writel(0xFFFFFFFF, c->base + CDNS_UART_IER_REG);
+    writel(0x3F, c->base + CDNS_UART_RTR_REG);
+    writel(0x2, c->base + CDNS_UART_TXFIFOTRL_REG);
 
     /* Enable RX/TX */
     writel(UART_CTRL_TX_ENABLE |
             UART_CTRL_RX_ENABLE,
-            dev->base + CDNS_UART_CNTR_REG);
+            c->base + CDNS_UART_CNTR_REG);
 
-    writel(UART_MR_NO_PARITY, dev->base + CDNS_UART_MODE_REG);
+    writel(UART_MR_NO_PARITY, c->base + CDNS_UART_MODE_REG);
 
     return 0;
 }
 
-static void cdns_uart_exit(unsigned instance) 
+static void cdns_uart_exit(struct ax_uart_ctrl *c)
 {
-    struct cdns_uart *dev = &uart_dev[instance];
-
     writel(UART_CTRL_TX_DISABLE | UART_CTRL_RX_DISABLE, 
-            dev->base + CDNS_UART_CNTR_REG);
+            c->base + CDNS_UART_CNTR_REG);
 }
 
-static int cdns_uart_setbaud(unsigned instance, int baud) 
+static int cdns_uart_setbaud(struct ax_uart_ctrl *c, int baud)
 {
     /* Calculation results. */
-    struct cdns_uart *dev = &uart_dev[instance];
-    unsigned long clock = CONFIG_UART_CLK;
+    unsigned long clock = c->desc->ref_clk_hz;
     unsigned int calc_bauderror, bdiv, bgen;
     unsigned long calc_baud = 0;
 
@@ -198,40 +146,41 @@ static int cdns_uart_setbaud(unsigned instance, int baud)
             break;
     }
 
-    writel(bdiv, dev->base + CDNS_UART_BRDR_REG);
-    writel(bgen, dev->base + CDNS_UART_BRGR_REG);
+    writel(bdiv, c->base + CDNS_UART_BRDR_REG);
+    writel(bgen, c->base + CDNS_UART_BRGR_REG);
 
     printf("BDIV: %d; BGEN: %d\n", bdiv, bgen);
 
     return 0;
 }
 
-static int cdns_uart_getc(unsigned instance) 
+static int cdns_uart_getc(struct ax_uart_ctrl *c)
 {
-    struct cdns_uart *dev = &uart_dev[instance];
-
-    if (readl(dev->base + CDNS_UART_CSR_REG) & UART_SR_INTR_REMPTY)
+    if (readl(c->base + CDNS_UART_CSR_REG) & UART_SR_INTR_REMPTY)
         return -EAGAIN;
 
-    return readl(dev->base + CDNS_UART_RXTXFIFO_REG) & 0xFF;
+    return readl(c->base + CDNS_UART_RXTXFIFO_REG) & 0xFF;
 }
 
-static int cdns_uart_putc(unsigned instance, const char c) 
+static int cdns_uart_putc(struct ax_uart_ctrl *c, const char ch)
 {
-    struct cdns_uart *dev = &uart_dev[instance];
-
-    if (readl(dev->base + CDNS_UART_CSR_REG) & UART_SR_INTR_TFUL)
+    if (readl(c->base + CDNS_UART_CSR_REG) & UART_SR_INTR_TFUL)
         return -EAGAIN;
 
-    writel((u8)c, dev->base + CDNS_UART_RXTXFIFO_REG);
+    writel((u8)ch, c->base + CDNS_UART_RXTXFIFO_REG);
 
     return 0;
 }
 
-struct ax_uart_ops uart = {
+static const struct ax_uart_ops cdns_uart_ops = {
     .init = cdns_uart_init,
     .exit = cdns_uart_exit,
     .setbaud = cdns_uart_setbaud,
     .putc = cdns_uart_putc,
     .getc = cdns_uart_getc,
+};
+
+const struct ax_uart_driver cdns_uart_driver = {
+    .name = "cdns-uart",
+    .ops = &cdns_uart_ops,
 };

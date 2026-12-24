@@ -1,26 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 /*
- * System MMU (Arm SMMUv2, MMU-500) diagnostics HAL
- *
  * (C) Copyright 2026
  * Nguyen Nam Huy hnnguyen@axiado.com
- *
- * An SMMU sits between DMA-capable devices and memory. Every transaction
- * carries a StreamID (SID). A Stream Match Register (SMR) matches the SID,
- * and its Stream-to-Context Register (S2CR) lets the transaction through
- * (bypass), faults it, or sends it to a context bank (CB) that translates
- * the address with a stage 1 table (IOVA -> PA).
- *
- * As in the Axiado software SMMU driver, SMR, S2CR and CB use the same index:
- * a stream is set up "on CB n". Each CB has its own stage 1 table.
- *
- * An instance is selected by its index (see ax_mmu_count() and
- * ax_mmu_name()).
  */
 
 #ifndef __AX_MMU_H
 #define __AX_MMU_H
 
+#include <linker_lists.h>
+#include <stdbool.h>
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/types.h>
@@ -85,147 +73,150 @@ struct ax_mmu_client {
     u32 sid;
 };
 
-struct ax_mmu_ops {
-    int (*count)(void);
-    const char *(*name)(uint id);
-    int (*set_base)(uint id, phys_addr_t base);
-    int (*client)(uint idx, struct ax_mmu_client *client);
 
-    int (*probe)(uint id, struct ax_mmu_info *info);
-    int (*init)(uint id);
-    int (*deinit)(uint id);
-    int (*set_usf)(uint id, bool fault);
+#define AX_MMU_MAX	16
 
-    int (*set_stream)(uint id, uint cb, u32 sid, enum ax_mmu_stream_mode mode);
-    int (*map)(uint id, uint cb, u64 iova, u64 pa, u64 size, u32 prot);
-    int (*unmap_all)(uint id, uint cb);
-    int (*lookup)(uint id, uint cb, u64 iova, u64 *pa, u64 *size, u32 *prot);
-    int (*translate)(uint id, uint cb, u64 iova, bool write, u64 *pa,
-                     u64 *par);
+struct ax_mmu_ctrl;
+struct ax_mmu_ops;
 
-    int (*read_fault)(uint id, struct ax_mmu_fault *fault);
-
-    int (*bist)(uint id);
+/* Vendor backend, one per vendor. Never knows ids or SoC addresses. */
+struct ax_mmu_driver {
+	const char *name;
+	const struct ax_mmu_ops *ops;
+	size_t priv_size;			/* allocated per instance */
 };
 
-extern struct ax_mmu_ops mmu;
+/* One per controller instance, from the SoC map (data only) */
+struct ax_mmu_desc {
+	uint id;
+	phys_addr_t base;
+	const char *name;				/* "dma", "usb", ... */
+	ulong size;					/* register region size, 0 = not known */
+	int irq;				/* 0: none / unknown */
+	const char *pinmux;			/* name for ax_pinmux_set_state(), or NULL */
+	u32 ref_clk_hz;
+	const struct ax_mmu_driver *drv;
+};
 
-/* Number of SMMU instances the driver knows */
-static inline int ax_mmu_count(void)
-{
-    if (!mmu.count)
-        return -ENOSYS;
+/* Runtime instance */
+struct ax_mmu_ctrl {
+	const struct ax_mmu_desc *desc;
+	void __iomem *base;
+	void *priv;				/* vendor state */
+	bool probed;
+};
 
-    return mmu.count();
-}
+#define AX_MMU_DESC(_id, _name, _base, _size, _irq, _pinmux, _clk, _drv)		\
+	ll_entry_declare(struct ax_mmu_desc, mmu_##_id, ax_mmu_desc) = {	\
+		.id = (_id), .name = (_name), .base = (_base), .size = (_size), .irq = (_irq),		\
+		.pinmux = (_pinmux), .ref_clk_hz = (_clk), .drv = (_drv),	\
+	}
 
-/* Instance name, NULL when @id is out of range */
-static inline const char *ax_mmu_name(uint id)
-{
-    if (!mmu.name)
-        return NULL;
+struct ax_mmu_ctrl *ax_mmu_get(uint id);	/* NULL: no controller/driver */
+int ax_mmu_list(void);				/* print id -> driver map */
 
-    return mmu.name(id);
-}
+#define AX_MMU_CALL(id, op, ...)					\
+({								\
+	struct ax_mmu_ctrl *__c = ax_mmu_get(id);			\
+	int __r = -ENODEV;						\
+	if (__c)							\
+		__r = __c->desc->drv->ops->op ?				\
+		      __c->desc->drv->ops->op(__c, ##__VA_ARGS__) : -ENOSYS;	\
+	__r;								\
+})
+
+/* A DMA client of an SMMU: StreamID and the base of the SMMU that serves it */
+struct ax_mmu_client_desc {
+    uint idx;
+    const char *name;
+    phys_addr_t smmu_base;
+    u8 sid;
+};
+
+#define AX_MMU_CLIENT(_idx, _name, _smmu_base, _sid)                    \
+    ll_entry_declare(struct ax_mmu_client_desc, mmu_client_##_name,     \
+                     ax_mmu_client_desc) = {                            \
+        .idx = (_idx), .name = #_name, .smmu_base = (_smmu_base),       \
+        .sid = (_sid),                                                  \
+    }
+
+struct ax_mmu_ops {
+    int (*probe)(struct ax_mmu_ctrl *c);    /* once, on first use; optional */
+    int (*set_base)(struct ax_mmu_ctrl *c, phys_addr_t base);
+
+    int (*read_info)(struct ax_mmu_ctrl *c, struct ax_mmu_info *info);
+    int (*init)(struct ax_mmu_ctrl *c);
+    int (*deinit)(struct ax_mmu_ctrl *c);
+    int (*set_usf)(struct ax_mmu_ctrl *c, bool fault);
+
+    int (*set_stream)(struct ax_mmu_ctrl *c, uint cb, u32 sid,
+                      enum ax_mmu_stream_mode mode);
+    int (*map)(struct ax_mmu_ctrl *c, uint cb, u64 iova, u64 pa, u64 size,
+               u32 prot);
+    int (*unmap_all)(struct ax_mmu_ctrl *c, uint cb);
+    int (*lookup)(struct ax_mmu_ctrl *c, uint cb, u64 iova, u64 *pa,
+                  u64 *size, u32 *prot);
+    int (*translate)(struct ax_mmu_ctrl *c, uint cb, u64 iova, bool write,
+                     u64 *pa, u64 *par);
+
+    int (*read_fault)(struct ax_mmu_ctrl *c, struct ax_mmu_fault *fault);
+
+    int (*bist)(struct ax_mmu_ctrl *c);
+};
+
+/* Number of SMMU instances the SoC has */
+int ax_mmu_count(void);
+
+/* Instance name, NULL when @id is not mapped */
+const char *ax_mmu_name(uint id);
+
+/* DMA client @idx: its SMMU and StreamID. -ENOENT after the last one. */
+int ax_mmu_client(uint idx, struct ax_mmu_client *client);
 
 /* Change the register base of an instance (for a block not in the table) */
 static inline int ax_mmu_set_base(uint id, phys_addr_t base)
-{
-    if (!mmu.set_base)
-        return -ENOSYS;
-
-    return mmu.set_base(id, base);
-}
-
-/* DMA client @idx: its SMMU and StreamID. -ENOENT after the last one. */
-static inline int ax_mmu_client(uint idx, struct ax_mmu_client *client)
-{
-    if (!mmu.client)
-        return -ENOSYS;
-
-    return mmu.client(idx, client);
-}
+{ return AX_MMU_CALL(id, set_base, base); }
 
 /*
  * Read the ID registers and the current state; changes nothing. Returns
  * -ENODEV, with @info still filled, when the block is not an SMMUv2.
  */
 static inline int ax_mmu_probe(uint id, struct ax_mmu_info *info)
-{
-    if (!mmu.probe)
-        return -ENOSYS;
-
-    return mmu.probe(id, info);
-}
+{ return AX_MMU_CALL(id, read_info, info); }
 
 /*
  * Clear faults and TLBs, turn every SMR and CB off and enable the SMMU.
  * Unmatched streams then bypass (see ax_mmu_set_usf()).
  */
 static inline int ax_mmu_init(uint id)
-{
-    if (!mmu.init)
-        return -ENOSYS;
-
-    return mmu.init(id);
-}
+{ return AX_MMU_CALL(id, init); }
 
 /* Disable the SMMU (sCR0.CLIENTPD): every transaction bypasses */
 static inline int ax_mmu_deinit(uint id)
-{
-    if (!mmu.deinit)
-        return -ENOSYS;
-
-    return mmu.deinit(id);
-}
+{ return AX_MMU_CALL(id, deinit); }
 
 /* Unidentified (unmatched) streams: fault (sCR0.USFCFG = 1) or bypass */
 static inline int ax_mmu_set_usf(uint id, bool fault)
-{
-    if (!mmu.set_usf)
-        return -ENOSYS;
-
-    return mmu.set_usf(id, fault);
-}
+{ return AX_MMU_CALL(id, set_usf, fault); }
 
 /* Program SMR/S2CR @cb for @sid and, for translate, context bank @cb */
 static inline int ax_mmu_set_stream(uint id, uint cb, u32 sid,
                                     enum ax_mmu_stream_mode mode)
-{
-    if (!mmu.set_stream)
-        return -ENOSYS;
-
-    return mmu.set_stream(id, cb, sid, mode);
-}
+{ return AX_MMU_CALL(id, set_stream, cb, sid, mode); }
 
 /* Map @size bytes at @iova to @pa in the table of CB @cb (4 KiB aligned) */
 static inline int ax_mmu_map(uint id, uint cb, u64 iova, u64 pa, u64 size,
                              u32 prot)
-{
-    if (!mmu.map)
-        return -ENOSYS;
-
-    return mmu.map(id, cb, iova, pa, size, prot);
-}
+{ return AX_MMU_CALL(id, map, cb, iova, pa, size, prot); }
 
 /* Drop every mapping of CB @cb */
 static inline int ax_mmu_unmap_all(uint id, uint cb)
-{
-    if (!mmu.unmap_all)
-        return -ENOSYS;
-
-    return mmu.unmap_all(id, cb);
-}
+{ return AX_MMU_CALL(id, unmap_all, cb); }
 
 /* Software walk of the table of CB @cb. -ENOENT when @iova is not mapped. */
 static inline int ax_mmu_lookup(uint id, uint cb, u64 iova, u64 *pa,
                                 u64 *size, u32 *prot)
-{
-    if (!mmu.lookup)
-        return -ENOSYS;
-
-    return mmu.lookup(id, cb, iova, pa, size, prot);
-}
+{ return AX_MMU_CALL(id, lookup, cb, iova, pa, size, prot); }
 
 /*
  * Let context bank @cb translate @iova in hardware (ATS1PR/ATS1PW). -EFAULT
@@ -234,29 +225,14 @@ static inline int ax_mmu_lookup(uint id, uint cb, u64 iova, u64 *pa,
  */
 static inline int ax_mmu_translate(uint id, uint cb, u64 iova, bool write,
                                    u64 *pa, u64 *par)
-{
-    if (!mmu.translate)
-        return -ENOSYS;
-
-    return mmu.translate(id, cb, iova, write, pa, par);
-}
+{ return AX_MMU_CALL(id, translate, cb, iova, write, pa, par); }
 
 /* Read and clear one fault. Returns 1 with @fault filled, 0 when none. */
 static inline int ax_mmu_read_fault(uint id, struct ax_mmu_fault *fault)
-{
-    if (!mmu.read_fault)
-        return -ENOSYS;
-
-    return mmu.read_fault(id, fault);
-}
+{ return AX_MMU_CALL(id, read_fault, fault); }
 
 /* Self test that needs no upstream device, see the driver for the steps */
 static inline int ax_mmu_bist(uint id)
-{
-    if (!mmu.bist)
-        return -ENOSYS;
-
-    return mmu.bist(id);
-}
+{ return AX_MMU_CALL(id, bist); }
 
 #endif /* __AX_MMU_H */

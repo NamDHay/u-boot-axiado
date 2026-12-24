@@ -5,8 +5,82 @@
  */
 
 #include <dm.h>
+#include <malloc.h>
+#include <mapmem.h>
 #include <stdio.h>
+#include <asm/io.h>
 
+#include "ax_pinmux.h"
 #include "ax_gpio.h"
 
-__weak struct ax_gpio_ops gpio;
+static struct ax_gpio_ctrl ax_gpio_ctrls[AX_GPIO_MAX];
+
+static const struct ax_gpio_desc *ax_gpio_find_desc(uint id)
+{
+	const struct ax_gpio_desc *d =
+		ll_entry_start(struct ax_gpio_desc, ax_gpio_desc);
+	int i, n = ll_entry_count(struct ax_gpio_desc, ax_gpio_desc);
+
+	for (i = 0; i < n; i++, d++)
+		if (d->id == id)
+			return d;
+	return NULL;
+}
+
+struct ax_gpio_ctrl *ax_gpio_get(uint id)
+{
+	const struct ax_gpio_desc *d;
+	struct ax_gpio_ctrl *c;
+	int ret;
+
+	if (id >= AX_GPIO_MAX)
+		return NULL;
+
+	c = &ax_gpio_ctrls[id];
+	if (c->probed)
+		return c;
+
+	d = ax_gpio_find_desc(id);
+	if (!d || !d->drv || !d->drv->ops)
+		return NULL;
+
+	c->desc = d;
+	c->base = map_sysmem(d->base, 0);
+	c->priv = NULL;
+	if (d->drv->priv_size) {
+		c->priv = calloc(1, d->drv->priv_size);
+		if (!c->priv)
+			return NULL;
+	}
+
+	if (d->pinmux)
+		ax_pinmux_set_state(d->pinmux);
+
+	if (d->drv->ops->probe) {
+		ret = d->drv->ops->probe(c);
+		if (ret) {
+			printf("GPIO%u: %s probe failed (%d)\n",
+			       id, d->drv->name, ret);
+			free(c->priv);
+			c->priv = NULL;
+			return NULL;
+		}
+	}
+
+	c->probed = true;
+	return c;
+}
+
+int ax_gpio_list(void)
+{
+	const struct ax_gpio_desc *d =
+		ll_entry_start(struct ax_gpio_desc, ax_gpio_desc);
+	int i, n = ll_entry_count(struct ax_gpio_desc, ax_gpio_desc);
+
+	for (i = 0; i < n; i++, d++)
+		printf("GPIO%u  %-10s base=0x%llx  %s\n", d->id, d->drv->name,
+		       (unsigned long long)d->base,
+		       d->id < AX_GPIO_MAX && ax_gpio_ctrls[d->id].probed ?
+		       "probed" : "-");
+	return 0;
+}

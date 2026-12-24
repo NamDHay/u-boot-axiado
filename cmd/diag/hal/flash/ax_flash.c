@@ -181,7 +181,7 @@ int ax_flash_init(struct nor_flash_ctrl_t *flash)
         return ret;
     }
 
-    ret = ax_spi_set_mode(flash->bus, SPI_MODE_0);
+    ret = ax_spi_set_mode(flash->bus, AX_SPI_MODE_0);
     if (ret) {
         printf("SPI bus %u set mode failed: %d\n", flash->bus, ret);
         return ret;

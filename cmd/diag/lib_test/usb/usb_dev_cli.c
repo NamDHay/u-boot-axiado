@@ -795,7 +795,6 @@ static int do_init(int argc, char *const argv[])
 {
 	enum usb_device_speed speed = USB_SPEED_SUPER;
 	ulong base = CONFIG_AX_USB_DEV_BASE;
-	void __iomem *regs;
 	int ret;
 
 	if (argc > 2)
@@ -814,7 +813,7 @@ static int do_init(int argc, char *const argv[])
 	}
 
 	if (t.udev) {
-		crg_udc_bm_destroy(t.udev);
+		ax_usb_dev_destroy(t.udev);
 		t.udev = NULL;
 	}
 
@@ -822,8 +821,7 @@ static int do_init(int argc, char *const argv[])
 	if (ret)
 		return CMD_RET_FAILURE;
 
-	regs = map_physmem(base, AX_USB_REG_SIZE, MAP_NOCACHE);
-	t.udev = crg_udc_bm_create(regs, speed);
+	t.udev = ax_usb_dev_create(0, base, speed);
 	if (!t.udev) {
 		printf("ax_usb_dev: create failed\n");
 		return CMD_RET_FAILURE;
@@ -832,7 +830,7 @@ static int do_init(int argc, char *const argv[])
 	ret = t.udev->ops->init(t.udev);
 	if (ret) {
 		printf("ax_usb_dev: init failed (%d)\n", ret);
-		crg_udc_bm_destroy(t.udev);
+		ax_usb_dev_destroy(t.udev);
 		t.udev = NULL;
 		return CMD_RET_FAILURE;
 	}

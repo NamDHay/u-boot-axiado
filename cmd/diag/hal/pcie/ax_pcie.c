@@ -43,8 +43,6 @@
  */
 #define AX_PCIE_BAR_MIN_ADDR		0x1000ULL
 
-__weak struct ax_pcie_ops pcie;
-
 /* Ports are numbered 1 (x1) and 2 (x2); keep one pool per port */
 #define AX_PCIE_MAX_PORTS		4
 
