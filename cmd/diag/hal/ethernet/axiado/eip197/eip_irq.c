@@ -43,18 +43,13 @@ static void eip_ring_irq_handler(void *arg)
     eip.rx_ready = true;
 }
 
-/* Unmask every RDR source: IRQ once the engine has finished one descriptor. */
+/* Unmask RDR 0, the only ring that receives: IRQ once one descriptor is finished. */
 void eip_irq_arm(void)
 {
-    int r;
-
-    for (r = 0; r < EIP_NRING; r++) {
-        u32 en = EIP_AIC_RR(HIA_AIC_R0_ENABLE_CTRL, r);
-
-        eip_write_word(EIP_RR(HIA_RDR_0_THRESH, r), EIP_DESC_WORDS);
-        eip_write_word(EIP_RR(HIA_RDR_0_STAT, r), EIP_RDR_STAT_THRESH);
-        eip_write_word(en, eip_read_word(en) | EIP_AIC_RDR(r));
-    }
+    /* STAT before THRESH: clearing the status also disarms the threshold IRQ */
+    eip_write_word(HIA_RDR_0_STAT, EIP_RDR_STAT_THRESH);
+    eip_write_word(HIA_RDR_0_THRESH, EIP_DESC_WORDS);
+    eip_write_word(HIA_AIC_R0_ENABLE_CTRL, EIP_AIC_RDR(0));
 }
 
 void eip_irq_init(void)

@@ -42,8 +42,16 @@
 
 #define LWIP_TCP                        1
 #define TCP_MSS                         1460
+/*
+ * 1 Gbit/s needs window >= rate * RTT; 44 segments is the most without window
+ * scaling. Only the EIP rings can hold that many frames.
+ */
+#ifdef CONFIG_AXIADO_HCP_DATAPATH_EIP
+#define TCP_WND                         (44 * TCP_MSS)
+#else
 #define TCP_WND                         (8 * TCP_MSS)
-#define TCP_SND_BUF                     (8 * TCP_MSS)
+#endif
+#define TCP_SND_BUF                     TCP_WND
 #define MEMP_NUM_TCP_SEG                32
 
 #define PBUF_POOL_SIZE                  8

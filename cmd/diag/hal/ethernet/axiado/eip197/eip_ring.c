@@ -2,7 +2,8 @@
 /*
  * EIP-197 rings: all EIP_NRING CDR/RDR pairs are set up. CDR 0 carries the
  * frames to send; the global redirect hands every received frame to RDR 0, the
- * other RDRs only fill if a flow rule points at them. RX scans all RDRs.
+ * other RDRs only fill if a flow rule points at them. No rule is installed, so
+ * RX reads RDR 0 only.
  *
  * TX: command descriptor with an inline token that points at a bypass
  *     transform record; the record redirects the frame to the inline
@@ -156,6 +157,8 @@ void eip_ring_config(void)
     eip_write_word(FLUE_HASHBASE_0_LO, lower_32_bits((ulong)d->hash));
 
     eip.tx_head = 0;
+    eip.tx_free = 0;
+    eip.rx_avail = 0;
 
     mdelay(EIP_RING_SETTLE_MS);
 
@@ -177,15 +180,18 @@ int eip_ring_send(u8 mac_idx, const void *frame, u32 len)
         return -EINVAL;
 
     /* a slot is free again once the engine has fetched its descriptor */
-    ret = read_poll_timeout(eip_read_word, fill,
-                            EIP_COUNT_GET_WORDS(fill) / EIP_DESC_WORDS <
-                            EIP_RING_SLOTS - 1,
-                            EIP_POLL_US, EIP_TX_TIMEOUT_MS * 1000,
-                            HIA_CDR_0_COUNT);
-    if (ret) {
-        printf("EIP TX ring full (CDR_COUNT 0x%x)\n", fill);
-        eip.st.tx_drop++;
-        return ret;
+    if (!eip.tx_free) {
+        ret = read_poll_timeout(eip_read_word, fill,
+                                EIP_COUNT_GET_WORDS(fill) / EIP_DESC_WORDS <
+                                EIP_RING_SLOTS - 1,
+                                EIP_POLL_US, EIP_TX_TIMEOUT_MS * 1000,
+                                HIA_CDR_0_COUNT);
+        if (ret) {
+            printf("EIP TX ring full (CDR_COUNT 0x%x)\n", fill);
+            eip.st.tx_drop++;
+            return ret;
+        }
+        eip.tx_free = EIP_RING_SLOTS - 1 - EIP_COUNT_GET_WORDS(fill) / EIP_DESC_WORDS;
     }
 
     memcpy(d->tx_buf[slot], frame, len);
@@ -195,6 +201,7 @@ int eip_ring_send(u8 mac_idx, const void *frame, u32 len)
 
     eip_write_word(HIA_CDR_0_COUNT, EIP_COUNT_WORDS(EIP_DESC_WORDS));
     eip.tx_head = (slot + 1) % EIP_RING_SLOTS;
+    eip.tx_free--;
 
     eip.st.tx_pkts++;
     eip.st.tx_bytes += len;
@@ -203,20 +210,12 @@ int eip_ring_send(u8 mac_idx, const void *frame, u32 len)
 
 /* ------------------------------------------------------------------------ RX */
 
-/* First ring with a finished frame, or -1. */
-static int eip_rx_ring(void)
-{
-    int r;
-
-    for (r = 0; r < EIP_NRING; r++)
-        if (EIP_COUNT_GET_PKTS(eip_read_word(EIP_RR(HIA_RDR_0_PROC_COUNT, r))) > 0)
-            return r;
-    return -1;
-}
-
+/* The register is read only once the frames of the last read are used up. */
 bool eip_ring_rx_pending(void)
 {
-    return eip_rx_ring() >= 0;
+    if (!eip.rx_avail)
+        eip.rx_avail = EIP_COUNT_GET_PKTS(eip_read_word(HIA_RDR_0_PROC_COUNT));
+    return eip.rx_avail;
 }
 
 /*
@@ -227,22 +226,22 @@ bool eip_ring_rx_pending(void)
 int eip_ring_recv(void *buf, u32 max_len)
 {
     struct eip_dma *d = eip.dma;
-    int r = eip_rx_ring();
+    int r = EIP_RING;
     u32 slot, len;
     u32 *rd;
     int ret = 0;
 
-    if (r < 0)
+    if (!eip_ring_rx_pending())
         return 0;
     slot = eip.rx_head[r];
     rd = d->rdr[r][slot];
 
     eip_dma_inval(rd, EIP_DESC_BYTES);
-    eip_dma_inval(d->rx_buf[r][slot], EIP_BUF_SIZE);
 
     len = rd[EIP_RD_TOKEN_WORD] & EIP_DESC_LEN_MASK;	/* result token: packet length */
     if (!len)
         len = rd[0] & EIP_DESC_LEN_MASK;		/* RD: bytes written */
+    eip_dma_inval(d->rx_buf[r][slot], min_t(u32, len, EIP_BUF_SIZE));
 
     if (eip.rx_dump) {
         printf("EIP RX ring %d slot %u len %u (RD words, then payload)\n", r, slot, len);
@@ -267,6 +266,7 @@ int eip_ring_recv(void *buf, u32 max_len)
                    EIP_COUNT_WORDS(EIP_DESC_WORDS) | EIP_COUNT_PKTS(1));
     eip_write_word(EIP_RR(HIA_RDR_0_PREP_COUNT, r), EIP_COUNT_WORDS(EIP_DESC_WORDS));
     eip.rx_head[r] = (slot + 1) % EIP_RING_SLOTS;
+    eip.rx_avail--;
 
     return ret;
 }

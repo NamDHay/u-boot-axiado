@@ -352,7 +352,7 @@ static int iperf_client(struct net_dev *dev, struct netif *nif,
 {
 	struct ip_conn *ctl, *data;
 	char cookie[IPERF_COOKIE_SIZE], json[512], *srv_json;
-	ulong t_start, next_rep, last_t = 0, elapsed;
+	ulong t_start, next_rep, last_t = 0, elapsed, t_ctrlc = 0;
 	u64 sent = 0, last_bytes = 0, srv_bytes = 0;
 	int ret;
 
@@ -393,17 +393,21 @@ static int iperf_client(struct net_dev *dev, struct netif *nif,
 	if (ret)
 		goto out;
 
-	printf("[%3d] local %s port %u connected to %s port %u\n", IPERF_STREAM_ID,
-	       ip4addr_ntoa(netif_ip4_addr(nif)), data->pcb->local_port,
-	       ip4addr_ntoa(srv), port);
+	/* two calls: ip4addr_ntoa() returns one static buffer */
+	printf("[%3d] local %s port %u ", IPERF_STREAM_ID,
+	       ip4addr_ntoa(netif_ip4_addr(nif)), data->pcb->local_port);
+	printf("connected to %s port %u\n", ip4addr_ntoa(srv), port);
 	printf("[ ID] Interval           Transfer     Bitrate\n");
 
 	t_start = get_timer(0);
 	next_rep = interval_s * 1000;
 	while ((elapsed = get_timer(t_start)) < secs * 1000) {
+		bool new_ms = elapsed != t_ctrlc;
 		ulong wait = IPERF_POLL_MS;
 
-		if (ctrlc()) {
+		/* once per ms: ctrlc() reads the UART, too slow for every frame */
+		t_ctrlc = elapsed;
+		if (new_ms && ctrlc()) {
 			ctl_send_state(dev, ctl, CLIENT_TERMINATE);
 			printf("iperf3: interrupt - the client has terminated\n");
 			ret = -EINTR;

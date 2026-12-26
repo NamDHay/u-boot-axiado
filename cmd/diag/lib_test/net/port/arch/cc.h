@@ -20,6 +20,15 @@
 
 #define atoi(str) (int)dectoul(str, NULL)
 
+/* lwIP's own loop adds only 2 bytes per turn, and every TCP payload byte goes through it */
+u16 ax_lwip_chksum(const void *data, int len);
+#define LWIP_CHKSUM ax_lwip_chksum
+
+#ifdef CONFIG_ARM64
+void ax_lwip_memcpy(void *dst, const void *src, size_t len);
+#define MEMCPY(dst, src, len) ax_lwip_memcpy(dst, src, len)
+#endif
+
 #define LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS
 
 #define LWIP_PLATFORM_ASSERT(x) do { \

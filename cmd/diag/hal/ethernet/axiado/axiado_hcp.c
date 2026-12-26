@@ -214,7 +214,7 @@ static int axiado_hcp_send(struct net_dev *port, void *packet, int length)
     return 0;
 }
 
-static uchar etherrxbuff[AX_PKTSIZE_ALIGN]; /* Receive buffer */
+static uchar etherrxbuff[AX_PKTSIZE_ALIGN] __aligned(8); /* Receive buffer */
 static int axiado_hcp_recv(struct net_dev *port, int flags, uchar **packetp)
 {
     int length;

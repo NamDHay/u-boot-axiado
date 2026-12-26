@@ -34,7 +34,7 @@
 #define EIP_NRING		RING_INTERFACE_CNT
 #define EIP_RING_MASK		GENMASK(EIP_NRING - 1, 0)
 #define EIP_RING_STRIDE		0x1000		/* HIA_xDR_n and HIA_AIC_Rn blocks */
-#define EIP_RING_SLOTS		32		/* CDR and RDR entries */
+#define EIP_RING_SLOTS		64		/* CDR and RDR entries; more than a TCP window of frames (lwipopts.h) */
 /* register of ring n, given the ring 0 name; the AIC blocks go the other way */
 #define EIP_RR(reg, n)		((reg) + (n) * EIP_RING_STRIDE)
 #define EIP_AIC_RR(reg, n)	((reg) - (n) * EIP_RING_STRIDE)
@@ -165,6 +165,8 @@ struct eip_stats {
 struct eip_dev {
     struct eip_dma *dma;
     u32 tx_head;		/* next CDR 0 slot to fill */
+    u32 tx_free;		/* free CDR 0 slots known from the last CDR_COUNT read */
+    u32 rx_avail;		/* finished RDR 0 frames known from the last PROC_COUNT read */
     u32 rx_head[EIP_NRING];	/* next RDR slot the engine fills, per ring */
     struct eip_stats st;
     u32 ifc_mask;		/* RA_PE_CTRL bits of the LA + inline interfaces, from HIA_OPTIONS2 */

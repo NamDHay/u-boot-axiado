@@ -4,6 +4,9 @@
 ccflags-y += $(addprefix -I,$(shell find $(srctree)/cmd/diag \( -name eip_linux -o -name eip_sample \) -prune -o -type d -print)) \
 	-I$(srctree)/lib/lwip/lwip/src/include
 
+# per-frame code: speed matters more than size here
+ccflags-y += -O2
+
 LWIP_SRC := ../../../../lib/lwip/lwip/src
 
 obj-y += ax_lwip.o ax_lwip_dev.o

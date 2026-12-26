@@ -135,6 +135,7 @@ static int do_ax_ping(struct cmd_tbl *cmdtp, int flag, int argc,
 	ulong tx = 0, rx = 0, t_start, wait_ms, rtt_min = ~0UL, rtt_max = 0;
 	u64 sum = 0, sumsq = 0;
 	char dst_str[16];
+	bool stop = false;
 	int i;
 
 	if (argc < 3)
@@ -185,7 +186,7 @@ static int do_ax_ping(struct cmd_tbl *cmdtp, int flag, int argc,
 	       size + 28);
 
 	t_start = get_timer(0);
-	while (!count || tx < count) {
+	while (!stop && (!count || tx < count)) {
 		ulong t0;
 
 		c.seq = tx + 1;
@@ -196,10 +197,9 @@ static int do_ax_ping(struct cmd_tbl *cmdtp, int flag, int argc,
 		/* last request: wait the full timeout, else until the next send */
 		wait_ms = (count && tx == count) ? timeout_ms : interval_ms;
 		t0 = get_timer(0);
-		while (get_timer(t0) < wait_ms) {
+		while (!stop && get_timer(t0) < wait_ms) {
 			ax_lwip_poll(dev, PING_POLL_MS);
-			if (ctrlc())
-				goto done;
+			stop = ctrlc();
 			if (c.got && count && tx == count)
 				break;
 		}
@@ -217,7 +217,6 @@ static int do_ax_ping(struct cmd_tbl *cmdtp, int flag, int argc,
 			rtt_max = max(rtt_max, us);
 		}
 	}
-done:
 	raw_remove(pcb);
 
 	ax_lwip_debug(false);

@@ -5,6 +5,7 @@
  *
  * lwIP (NO_SYS) over the ax_eth_* port API, see ax_lwip.h.
  */
+#include <cpu_func.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -33,7 +34,7 @@ struct ax_lwip {
 
 static struct ax_lwip ax_lwip_ports[AX_LWIP_PORTS];
 static bool ax_lwip_inited;
-static u8 ax_lwip_txbuf[AX_LWIP_TXBUF];
+static u8 ax_lwip_txbuf[AX_LWIP_TXBUF] __aligned(8);	/* memcpy() in the driver is bytewise if not */
 static bool ax_lwip_dbg;
 
 void ax_lwip_debug(bool on)
@@ -61,6 +62,57 @@ u32_t sys_now(void)
 {
 	return get_timer(0);
 }
+
+/* Internet checksum (not inverted) of a buffer at any alignment, little endian */
+u16 ax_lwip_chksum(const void *data, int len)
+{
+	const u8 *p = data;
+	bool odd = (ulong)p & 1;
+	const u32 *w;
+	u64 sum = 0;
+
+	if (odd && len > 0) {
+		sum = *p++ << 8;
+		len--;
+	}
+	if (((ulong)p & 2) && len > 1) {
+		sum += *(const u16 *)p;
+		p += 2;
+		len -= 2;
+	}
+	/* 32-bit words in a 64-bit sum: no carry to handle */
+	for (w = (const u32 *)p; len >= 16; w += 4, len -= 16)
+		sum += (u64)w[0] + w[1] + w[2] + w[3];
+	for (p = (const u8 *)w; len > 1; p += 2, len -= 2)
+		sum += *(const u16 *)p;
+	if (len > 0)
+		sum += *p;
+
+	while (sum >> 16)
+		sum = (sum & 0xffff) + (sum >> 16);
+	return odd ? (u16)(sum << 8 | sum >> 8) : sum;
+}
+
+#ifdef CONFIG_ARM64
+/*
+ * memcpy() goes byte by byte unless both sides are 8-byte aligned, and a TCP
+ * payload behind its 54 header bytes never is. The CPU does unaligned LDP/STP
+ * itself, but only on cached memory: with the cache (and MMU) off it faults.
+ */
+void ax_lwip_memcpy(void *dst, const void *src, size_t len)
+{
+	if (dcache_status()) {
+		for (; len >= 16; dst += 16, src += 16, len -= 16) {
+			u64 a, b;
+
+			asm volatile("ldp %0, %1, [%2]\n\tstp %0, %1, [%3]"
+				     : "=&r" (a), "=&r" (b)
+				     : "r" (src), "r" (dst) : "memory");
+		}
+	}
+	memcpy(dst, src, len);
+}
+#endif
 
 static err_t ax_lwip_output(struct netif *nif, struct pbuf *p)
 {
