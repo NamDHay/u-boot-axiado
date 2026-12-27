@@ -64,22 +64,24 @@ static int do_ax_tsadc_start(int argc, char *const argv[])
 	return CMD_RET_SUCCESS;
 }
 
-/* Read one channel and check the raw value is within [min, max] */
+/* Read one channel; if min and max are given, check the raw value is within them */
 static int do_ax_tsadc_single(int argc, char *const argv[])
 {
 	unsigned long channel, min, max;
 	unsigned int data;
 	int ret;
 
-	if (argc != 5)
+	/* <min> <max> are optional, but only as a pair */
+	if (argc != 3 && argc != 5)
 		return CMD_RET_USAGE;
 
 	if (ax_tsadc_parse_channel(argv[2], &channel))
 		return AX_ADC_ERR_CHANNEL;
 
 	/* min/max accept decimal or 0x-prefixed hex */
-	if (ax_tsadc_parse_uint(argv[3], 0, &min) ||
-	    ax_tsadc_parse_uint(argv[4], 0, &max) || min > max) {
+	if (argc == 5 &&
+	    (ax_tsadc_parse_uint(argv[3], 0, &min) ||
+	     ax_tsadc_parse_uint(argv[4], 0, &max) || min > max)) {
 		printf("Invalid range: %s %s\n", argv[3], argv[4]);
 		return AX_ADC_ERR_DATA_RANGE;
 	}
@@ -96,13 +98,18 @@ static int do_ax_tsadc_single(int argc, char *const argv[])
 		return ax_cmd_ret(ret);
 	}
 
-	printf("Channel %lu: 0x%x (%u) -> ", channel, data, data);
+	printf("Channel %lu: 0x%x (%u)", channel, data, data);
+	if (argc == 3) {
+		printf("\n");
+		return CMD_RET_SUCCESS;
+	}
+
 	if (data < min || data > max) {
-		printf("Out of range (%s)\n",
+		printf(" -> Out of range (%s)\n",
 		       ax_adc_err_str(-AX_ADC_ERR_DATA_RANGE));
 		return AX_ADC_ERR_DATA_RANGE;
 	}
-	printf("Valid\n");
+	printf(" -> Valid\n");
 
 	return CMD_RET_SUCCESS;
 }
@@ -169,7 +176,7 @@ U_BOOT_CMD(
 	ax_tsadc, 5, 0, do_ax_tsadc,
 	"Axiado bare-metal TSADC (temperature sensor) diagnostics test",
 	"start <channel> - Enable the temperature sensor of <channel>\n"
-	"ax_tsadc single <channel> <min_val> <max_val> - Read one channel and check the raw value is within [min, max]\n"
+	"ax_tsadc single <channel> [<min_val> <max_val>] - Read one channel; with a range, fail if the raw value is outside [min, max]\n"
 	"ax_tsadc all - Read raw data of all channels\n"
 	"ax_tsadc stop - Power down the TSADC\n"
 	"  <channel> is decimal (0..3); <min_val>/<max_val> accept decimal or 0x hex"

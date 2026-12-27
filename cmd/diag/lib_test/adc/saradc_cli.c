@@ -80,7 +80,8 @@ static int do_ax_adc_single(int argc, char *const argv[])
 	unsigned int data;
 	int ret;
 
-	if (argc != 5)
+	/* <min> <max> are optional, but only as a pair */
+	if (argc != 3 && argc != 5)
 		return CMD_RET_USAGE;
 
 	if (ax_saradc_parse_uint(argv[2], 10, &channel) ||
@@ -91,8 +92,9 @@ static int do_ax_adc_single(int argc, char *const argv[])
 	}
 
 	/* min/max accept decimal or 0x-prefixed hex */
-	if (ax_saradc_parse_uint(argv[3], 0, &min) ||
-	    ax_saradc_parse_uint(argv[4], 0, &max) || min > max) {
+	if (argc == 5 &&
+	    (ax_saradc_parse_uint(argv[3], 0, &min) ||
+	     ax_saradc_parse_uint(argv[4], 0, &max) || min > max)) {
 		printf("Invalid range: %s %s\n", argv[3], argv[4]);
 		return AX_ADC_ERR_DATA_RANGE;
 	}
@@ -109,13 +111,18 @@ static int do_ax_adc_single(int argc, char *const argv[])
 		return ax_cmd_ret(ret);
 	}
 
-	printf("Channel %lu: 0x%x -> ", channel, data);
+	printf("Channel %lu: 0x%x", channel, data);
+	if (argc == 3) {
+		printf("\n");
+		return CMD_RET_SUCCESS;
+	}
+
 	if (data < min || data > max) {
-		printf("Out of range (%s)\n",
+		printf(" -> Out of range (%s)\n",
 		       ax_adc_err_str(-AX_ADC_ERR_DATA_RANGE));
 		return AX_ADC_ERR_DATA_RANGE;
 	}
-	printf("Valid\n");
+	printf(" -> Valid\n");
 
 	return CMD_RET_SUCCESS;
 }
@@ -192,7 +199,7 @@ U_BOOT_CMD(
 	ax_saradc, 5, 0, do_ax_adc,
 	"Axiado bare-metal SARADC diagnostics test",
 	"start <total_channel> - Start channels 0..<total_channel>-1\n"
-	"ax_saradc single <channel> <min_val> <max_val> - Read one channel and check the raw value is within [min, max]\n"
+	"ax_saradc single <channel> [<min_val> <max_val>] - Read one channel; with a range, fail if the raw value is outside [min, max]\n"
 	"ax_saradc multi <total_channel> - Read raw data of channels 0..<total_channel>-1\n"
 	"ax_saradc stop - Power down the SARADC\n"
 	"  <channel> and <total_channel> are decimal; <min_val>/<max_val> accept decimal or 0x hex"
