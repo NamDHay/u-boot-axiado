@@ -298,8 +298,9 @@ int emmc_phy_high_speed_switch(struct arasan_emmc_ctrl_t *emmc, uint32_t clk_div
 	return 0;
 }
 
-int emmc_read_ext_csd_reg(struct arasan_emmc_ctrl_t *emmc, uint32_t byte_start,
-								uint32_t byte_end)
+/* Read byte @index (0..511) of the EXT_CSD register */
+int emmc_read_ext_csd_reg(struct arasan_emmc_ctrl_t *emmc, uint32_t index,
+						  uint8_t *val)
 {
 	int status;
 	uint32_t i, temp;
@@ -379,21 +380,7 @@ int emmc_read_ext_csd_reg(struct arasan_emmc_ctrl_t *emmc, uint32_t byte_start,
 		return -ETIMEDOUT;
 	}
 
-	// Extract EXT_CSD value from buffer
-	uint8_t *ext_csd = (uint8_t *)ext_csd_reg_value;
-
-	if (byte_end >= CONFIG_EMMC_BLOCK_SIZE || byte_start > byte_end)
-	{
-		printf("Invalid EXT_CSD byte range [%u:%u]\n", byte_start,
-				   byte_end);
-		return -EINVAL;
-	}
-
-	printf("EXT_CSD bytes [%u:%u]:\n", byte_start, byte_end);
-	for (i = byte_start; i <= byte_end; ++i)
-	{
-		printf("Byte %d: 0x%X\r\n", i, ext_csd[i]);
-	}
+	*val = ((uint8_t *)ext_csd_reg_value)[index];
 
 	return 0;
 }

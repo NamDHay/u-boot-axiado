@@ -114,6 +114,9 @@
 	0x18000000 /**< EMMC command 24 - Writes single block data and send the response */
 #define AX_EMMC_CMDTM_CMD25                                                                                  \
 	0x19000000 /**< EMMC command 25 - Writes multiple block data until interruptedby AutoCMD12/23 and send theresponse */
+#define AX_EMMC_CMDTM_CMD35 0x23000000 /**< EMMC command 35 - Set the first block to erase */
+#define AX_EMMC_CMDTM_CMD36 0x24000000 /**< EMMC command 36 - Set the last block to erase */
+#define AX_EMMC_CMDTM_CMD38 0x26000000 /**< EMMC command 38 - Erase or trim the selected range */
 #define AX_EMMC_CMDTM_CMD60 0x3C000000 /**< EMMC command 60 - AIO TS1315 Vendor Specific Command */
 #define AX_EMMC_CMDTM_CMD61 0x3D000000 /**< EMMC command 61 - AIO TS1315 Vendor Specific Command */
 
@@ -312,6 +315,9 @@ struct desp_t {
 int sd_issue_command(struct arasan_emmc_ctrl_t *emmc, uint32_t arg_2,
 				  uint32_t size_count, uint32_t arg_1,
 				  uint32_t transfer_cmd);
+
+int emmc_read_ext_csd_reg(struct arasan_emmc_ctrl_t *emmc, uint32_t index,
+				  uint8_t *val);
 
 int emmc_device_bus_width_switch(struct arasan_emmc_ctrl_t *emmc,
 					      emmc_bus_width_t bus_width);

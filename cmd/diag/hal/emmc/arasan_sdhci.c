@@ -7,11 +7,13 @@
 #include <dm.h>
 #include <stdio.h>
 #include <malloc.h>
+#include <mmc.h>
 #include <asm/io.h>
 #include <asm/cache.h>
 #include <cpu_func.h>
 #include <linux/delay.h>
 #include <linux/errno.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/string.h>
 #include <time.h>
@@ -19,6 +21,22 @@
 #include "ax_diag.h"
 #include "ax_emmc.h"
 #include "arasan_sdhci_reg.h"
+
+/*
+ * shortcut: fixed limit, the spec allows 300 ms x TRIM_MULT per erase group. Raise
+ * it if a large range times out on a slow device.
+ */
+#define EMMC_TRIM_TIMEOUT_MS    60000
+
+/*
+ * Device status (R1) errors of an erase: address out of range, erase sequence,
+ * erase parameter, WP violation, controller, generic, WP blocks skipped,
+ * sequence reset
+ */
+#define EMMC_R1_ERASE_ERRORS    (BIT(31) | BIT(28) | BIT(27) | BIT(26) | \
+                                 BIT(20) | BIT(19) | BIT(15) | BIT(13))
+#define EMMC_R1_STATE(r1)       (((r1) >> 9) & 0xf)
+#define EMMC_R1_STATE_TRAN      4
 
 static int arasan_emmc_probe(struct ax_emmc_ctrl *c)
 {
@@ -993,46 +1011,84 @@ static int arasan_emmc_read_data(struct ax_emmc_ctrl *c, uint32_t start, uint32_
     }
 }
 
+/* Send one R1 command of the erase sequence and check the device status */
+static int arasan_emmc_erase_cmd(struct arasan_emmc_ctrl_t *emmc, uint32_t cmd,
+        uint32_t arg)
+{
+    uint32_t r1;
+    int ret;
+
+    ret = sd_issue_command(emmc, 0, 0, arg, cmd);
+    if (ret)
+        return ret;
+
+    r1 = arasan_reg_read32(emmc->reg_base, AX_EMMC_RESP0);
+    if (r1 & EMMC_R1_ERASE_ERRORS) {
+        printf("eMMC erase error, device status 0x%08x\n", r1);
+        return -EIO;
+    }
+
+    return 0;
+}
+
+/*
+ * Erase exactly [start, start + blkcnt) with TRIM. A plain erase (CMD38 with
+ * argument 0) works on whole erase groups, so it would also wipe the blocks
+ * around the range.
+ */
 static int arasan_emmc_erase(struct ax_emmc_ctrl *c, uint32_t start, uint32_t blkcnt)
 {
     struct arasan_emmc_ctrl_t *emmc = c->priv;
+    uint8_t sec_feature;
     int ret;
 
     if (EMMC_CHECK_VALID(emmc)) {
         printf("eMMC parameter address is invalid.\n");
         return -EINVAL;
     }
-    printf("Performing All Block Erase...\n");
 
-    /* Vendor CMD (0x00000011) for All Block Erase */
-    printf("CMD60: 0x%x\n", ARG_VCMD60_ALL_BLOCK_ERASE);
-    ret = sd_issue_command(emmc, 0, 0, ARG_VCMD60_ALL_BLOCK_ERASE,
-            AX_EMMC_CMDTM_CMD60 |
-            AX_EMMC_CMDTM_RESPONSE_R1B);
-    if (ret) {
-        printf("Vendor CMD (ALL_BLOCK_ERASE) failed. Status: %d\n",
-                ret);
+    if (!blkcnt || start >= AX_EMMC_BLOCK_COUNT ||
+        blkcnt > AX_EMMC_BLOCK_COUNT - start) {
+        printf("The erase range is outside the device\n");
+        return -ERANGE;
+    }
+
+    /* A device without TRIM could erase whole erase groups instead */
+    ret = emmc_read_ext_csd_reg(emmc, EXT_CSD_SEC_FEATURE, &sec_feature);
+    if (ret)
         return ret;
+    if (!(sec_feature & EXT_CSD_SEC_FEATURE_TRIM_EN)) {
+        printf("eMMC does not support TRIM, nothing erased\n");
+        return -EOPNOTSUPP;
     }
-    printf("CMD60 return: 0x%x\n",
-            arasan_reg_read32(emmc->reg_base, 0x10));
-    /* Note: R1b response implies a busy state. sd_issue_command should handle waiting for command completion. */
-    /* Erase operations can take a significant amount of time. The timeout in sd_issue_command might need adjustment */
-    /* or this command might need a custom wait loop checking status until erase is complete if R1b doesn't cover it. */
 
-    /* CMD13 (SEND_STATUS) */
-    ret = sd_issue_command(emmc, 0, 0, ARG_RCA_DEFAULT,
-            AX_EMMC_CMDTM_CMD13 |
-            AX_EMMC_CMDTM_RESPONSE_R1);
-    if (ret) {
-        printf("CMD13 (SEND_STATUS after All Block Erase) failed. Status: %d\n",
-                ret);
+    ret = arasan_emmc_erase_cmd(emmc, AX_EMMC_CMDTM_CMD35 | AX_EMMC_CMDTM_RESPONSE_R1,
+            start);
+    if (!ret)
+        ret = arasan_emmc_erase_cmd(emmc, AX_EMMC_CMDTM_CMD36 | AX_EMMC_CMDTM_RESPONSE_R1,
+                start + blkcnt - 1);
+    /*
+     * R1 instead of R1b: the controller would time the busy phase itself, and
+     * its limit is too short for a large range. Poll the device status instead.
+     */
+    if (!ret)
+        ret = arasan_emmc_erase_cmd(emmc, AX_EMMC_CMDTM_CMD38 | AX_EMMC_CMDTM_RESPONSE_R1,
+                MMC_TRIM_ARG);
+    if (ret)
+        return ret;
+
+    if (read_poll_timeout(arasan_emmc_erase_cmd, ret,
+            ret || EMMC_R1_STATE(arasan_reg_read32(emmc->reg_base, AX_EMMC_RESP0)) ==
+                   EMMC_R1_STATE_TRAN,
+            1000, EMMC_TRIM_TIMEOUT_MS * 1000,
+            emmc, AX_EMMC_CMDTM_CMD13 | AX_EMMC_CMDTM_RESPONSE_R1,
+            AX_EMMC_ARG1_RELATIVE_ADDR)) {
+        printf("eMMC TRIM timeout, device status 0x%08x\n",
+                arasan_reg_read32(emmc->reg_base, AX_EMMC_RESP0));
+        return -ETIMEDOUT;
     }
-    printf("CMD13 return: 0x%x\n",
-            arasan_reg_read32(emmc->reg_base, 0x10));
 
-    printf("All Block Erase command sent.\n");
-    return 0;
+    return ret;
 }
 
 static uint32_t arasan_emmc_get_block_size(struct ax_emmc_ctrl *c)

@@ -256,7 +256,7 @@ static int ax_mmc_write_verify(u32 start, u32 n, u32 block_size,
  * Non-destructive test, AX_MMC_MEMTEST_CHUNK_BLKS blocks at a time: back up the
  * chunk to the heap, write/read/compare a pattern, restore. The buffers are
  * cache-line aligned for SDMA/ADMA, and the heap usage does not depend on
- * block_count. Never use ax_emmc_erase() here: it erases the whole device.
+ * block_count.
  *
  * shortcut: a reset or power loss before the restore loses that one chunk, test
  * a spare area if the board must survive it.
@@ -409,7 +409,7 @@ U_BOOT_LONGHELP(ax_mmc,
         "write <start_block> <block_count>\n"
         "    - write eMMC from 0xA0000000\n"
         "erase <start_block> <block_count>\n"
-        "    - erase eMMC block\n"
+        "    - erase only these blocks (TRIM), they then read back as 0x00 or 0xff\n"
         "memtest <start_block> <block_count>\n"
         "    - write/read/compare test, 16 blocks at a time; each chunk is\n"
         "      backed up to RAM and restored. Do not reset the board while it runs\n"
