@@ -78,17 +78,20 @@ static int do_ax_sgpio_request(struct cmd_tbl *cmdtp, int flag,
 {
 	int bus;
 	u16 ngpios;
+	u32 speed = 0;
 	int ret;
 
-	if (argc != 3)
+	if (argc != 3 && argc != 4)
 		return CMD_RET_USAGE;
 
 	bus = ax_sgpio_parse_bus(argv[1]);
 	if (bus < 0)
 		return CMD_RET_FAILURE;
 	ngpios = simple_strtoul(argv[2], NULL, 0);
+	if (argc == 4)
+		speed = simple_strtoul(argv[3], NULL, 0);
 
-	ret = ax_sgpio_request(bus, ngpios);
+	ret = ax_sgpio_request(bus, ngpios, speed);
 	if (ret) {
 		printf("SGPIO setup failed: %d\n", ret);
 		return CMD_RET_FAILURE;
@@ -234,8 +237,10 @@ static int do_ax_sgpio_ext_lb(struct cmd_tbl *cmdtp, int flag,
 }
 
 U_BOOT_LONGHELP(ax_sgpio,
-	"request <bus> <ngpios>\n"
+	"request <bus> <ngpios> [speed]\n"
 	"    - Initialize SGPIO device (ngpios: multiple of 32, max 512)\n"
+	"      speed: shift clock in Hz, default 3125000. It is rounded down to\n"
+	"      100 MHz / n, n = 2..4096 (50 MHz .. 24.4 kHz)\n"
 	"ax_sgpio put <bus> <word0> [word1 ...]\n"
 	"    - Write 32-bit hex words to SGPIO device (max 16)\n"
 	"ax_sgpio get <bus> <words>\n"
@@ -246,7 +251,7 @@ U_BOOT_LONGHELP(ax_sgpio,
 );
 
 U_BOOT_CMD_WITH_SUBCMDS(ax_sgpio, "Axiado bare-metal SGPIO diagnostics test", ax_sgpio_help_text,
-	U_BOOT_SUBCMD_MKENT(request, 3, 1, do_ax_sgpio_request),
+	U_BOOT_SUBCMD_MKENT(request, 4, 1, do_ax_sgpio_request),
 	U_BOOT_SUBCMD_MKENT(put, CONFIG_SYS_MAXARGS, 1, do_ax_sgpio_put),
 	U_BOOT_SUBCMD_MKENT(get, 3, 1, do_ax_sgpio_get),
 	U_BOOT_SUBCMD_MKENT(ext_lb, 4, 1, do_ax_sgpio_ext_lb));

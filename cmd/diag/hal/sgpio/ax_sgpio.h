@@ -63,13 +63,14 @@ int ax_sgpio_list(void);				/* print id -> driver map */
 
 struct ax_sgpio_ops {
 	int (*probe)(struct ax_sgpio_ctrl *c);		/* once, on first use; optional */
-	int (*request)(struct ax_sgpio_ctrl *c, u16 total_pin);
+	/* speed_hz: shift clock, 0 = driver default */
+	int (*request)(struct ax_sgpio_ctrl *c, u16 total_pin, u32 speed_hz);
 	int (*set_value)(struct ax_sgpio_ctrl *c, const u32 *data_out_slice, size_t len);
 	int (*get_value)(struct ax_sgpio_ctrl *c, u32 *data_in_slice, size_t len);
 };
 
-static inline int ax_sgpio_request(u8 bus, u16 total_pin)
-{ return AX_SGPIO_CALL(bus, request, total_pin); }
+static inline int ax_sgpio_request(u8 bus, u16 total_pin, u32 speed_hz)
+{ return AX_SGPIO_CALL(bus, request, total_pin, speed_hz); }
 static inline int ax_sgpio_set_value(u8 bus, const u32 *data_out_slice, size_t len)
 { return AX_SGPIO_CALL(bus, set_value, data_out_slice, len); }
 static inline int ax_sgpio_get_value(u8 bus, u32 *data_in_slice, size_t len)

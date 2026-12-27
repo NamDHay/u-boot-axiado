@@ -9,14 +9,17 @@
 #include <stdio.h>
 #include <linux/delay.h>
 #include <linux/iopoll.h>
+#include <linux/kernel.h>
 
 #include "ax_diag.h"
 #include "ax_sgpio.h"
 #include "axiado_sgpio.h"
 
-/* #define CONFIG_SGPIO_SPEED      12000000    /1* 12MHz *1/ */
-/* #define CONFIG_SGPIO_SPEED      10000000    /1* 10MHz *1/ */
-#define CONFIG_SGPIO_SPEED      3125000    /* 3.125MHz */
+#define CONFIG_SGPIO_SPEED      3125000    /* default, 3.125MHz */
+
+/* Shift clock = ref clock / (PRESET + 1): 12-bit PRESET, at most half the ref clock */
+#define AX_SGPIO_MIN_DIV        2
+#define AX_SGPIO_MAX_DIV        4096
 
 #define AX_SGPIO_MAX_DATA_LEN   16
 #define AX_SGPIO_MAX_PIN        512
@@ -63,7 +66,7 @@
 
 struct axiado_sgpio_priv {
     int ngpios;
-    int speed;
+    u32 preset;     /* shift clock divider - 1 */
 };
 
 void axiado_sgpio_interrupt_handler(void *arg)
@@ -76,7 +79,8 @@ void axiado_sgpio_interrupt_handler(void *arg)
     return;
 }
 
-#define AX_SGPIO_TIMEOUT_MS     10
+/* A 512-bit frame takes 21 ms at the slowest shift clock */
+#define AX_SGPIO_TIMEOUT_MS     100
 
 /* Poll (reg & mask) == mask, bounded by AX_SGPIO_TIMEOUT_MS. */
 static int axiado_sgpio_wait_bits(struct ax_sgpio_ctrl *c, u32 off, u32 mask,
@@ -95,8 +99,9 @@ static int axiado_sgpio_wait_bits(struct ax_sgpio_ctrl *c, u32 off, u32 mask,
     return ret;
 }
 
-static int axiado_sgpio_request(struct ax_sgpio_ctrl *c, u16 total_pin) {
+static int axiado_sgpio_request(struct ax_sgpio_ctrl *c, u16 total_pin, u32 speed_hz) {
     struct axiado_sgpio_priv *p = c->priv;
+    u32 div;
 
     if (total_pin > AX_SGPIO_MAX_PIN)
         return -EINVAL;
@@ -104,8 +109,16 @@ static int axiado_sgpio_request(struct ax_sgpio_ctrl *c, u16 total_pin) {
     if ((total_pin % 32) != 0)
         return -EINVAL;
 
+    if (speed_hz > c->desc->ref_clk_hz / AX_SGPIO_MIN_DIV)
+        return -EINVAL;
+
+    /* Round the divider up: never run faster than requested */
+    div = DIV_ROUND_UP(c->desc->ref_clk_hz, speed_hz ? speed_hz : CONFIG_SGPIO_SPEED);
+    if (div > AX_SGPIO_MAX_DIV)
+        return -EINVAL;
+
     p->ngpios = total_pin;
-    p->speed = CONFIG_SGPIO_SPEED;
+    p->preset = div - 1;
 
     return 0;
 }
@@ -124,8 +137,8 @@ static int axiado_sgpio_set_value(struct ax_sgpio_ctrl *c, const u32 *data_out_s
     }
 
     pos_val = (((len * 0x20) - 1) << 16) | ((len * 0x20) - 1);
-    preset_val = (c->desc->ref_clk_hz / p->speed) - 1;
-    count_val = (c->desc->ref_clk_hz / p->speed) - 1;
+    preset_val = p->preset;
+    count_val = p->preset;
 
     printf("pos_val = 0x%08x\n", pos_val);
     printf("preset_val = 0x%08x\n", preset_val);
@@ -200,8 +213,8 @@ static int axiado_sgpio_get_value(struct ax_sgpio_ctrl *c, u32 *data_in_slice, s
     }
 
     pos_val = (((len * 0x20) - 1) << 16) | ((len * 0x20) - 1);
-    preset_val = (c->desc->ref_clk_hz / p->speed) - 1;
-    count_val = (c->desc->ref_clk_hz / p->speed) - 1;
+    preset_val = p->preset;
+    count_val = p->preset;
 
     printf("pos_val = 0x%08x\n", pos_val);
     printf("preset_val = 0x%08x\n", preset_val);
