@@ -207,6 +207,7 @@ static const struct axiado_pcie pcie_x2 = {
                 .size = SZ_32K, 
             },
         },
+#if MAX_PF > 1 /* the AX3000 has PF0 only */
         {
             .vf_num = 1,
             .num_vfs = 1,
@@ -355,6 +356,7 @@ static const struct axiado_pcie pcie_x2 = {
                 .size = SZ_512K, 
             },
         },
+#endif
     },
 };
 
@@ -562,7 +564,7 @@ void axiado_pcie_axi_set_vf(struct axiado_pcie *pcie, uint8_t pf_num, uint8_t vf
 
     val = readl(pcie->csr + AXI_FUNC_ADDR);
     cur_pf = PCIE_XPA_AXI_FUNC_READ_PF_GET(val);
-    cur_pf = PCIE_XPA_AXI_FUNC_READ_VF_GET(val);
+    cur_vf = PCIE_XPA_AXI_FUNC_READ_VF_GET(val);
 
     pf_arr_push(cur_pf);
     vf_arr_push(cur_vf);
@@ -583,10 +585,10 @@ void axiado_pcie_axi_clr(struct axiado_pcie *pcie)
     uint32_t val;
 
     // If fifo pop fail
-    if (!pf_arr_pop(&pre_pf)) {
+    if (pf_arr_pop(&pre_pf)) {
         pre_pf = 0;
     }
-    if (!vf_arr_pop(&pre_vf)) {
+    if (vf_arr_pop(&pre_vf)) {
         pre_vf = 0;
     }
 
