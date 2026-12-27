@@ -17,6 +17,7 @@
 #include "ax_flash.h"
 
 #define SPI_FLASH_TIMEOUT		1000
+#define FLASH_MT_RESTORE_TRIES	3
 #define SPI_FLASH_SPEED 		5000000
 
 #define TX_FIFO_SZ 0x4 /**< size of max bytes on TX fifo register */
@@ -506,29 +507,73 @@ int ax_flash_erase(struct nor_flash_ctrl_t *flash, u32 addr,
     return 0;
 }
 
+/* Erase the sector at @addr, write @len bytes, read them back and compare */
+static int flash_mt_sector(struct nor_flash_ctrl_t *flash, u32 addr,
+        const u8 *data, u8 *read_buf, size_t len)
+{
+    size_t i;
+    int ret;
+
+    ret = ax_flash_erase(flash, addr, NOR_FLASH_SECTOR_SIZE);
+    if (ret) {
+        printf("Erase failed at 0x%08x: %d\n", addr, ret);
+        return ret;
+    }
+
+    ret = ax_flash_write(flash, addr, data, len);
+    if (ret) {
+        printf("Write failed at 0x%08x: %d\n", addr, ret);
+        return ret;
+    }
+
+    memset(read_buf, 0, len);
+    ret = ax_flash_read(flash, addr, read_buf, len);
+    if (ret) {
+        printf("Read failed at 0x%08x: %d\n", addr, ret);
+        return ret;
+    }
+
+    for (i = 0; i < len; i++) {
+        if (data[i] != read_buf[i]) {
+            printf("Mismatch at 0x%08zx: wrote 0x%02x, read 0x%02x\n",
+                    addr + i, data[i], read_buf[i]);
+            return -EIO;
+        }
+    }
+
+    return 0;
+}
+
 /*
- * Erase [flash_addr, flash_addr + len) and check it with a write/read/compare
- * pass. The pattern buffers come from the malloc heap and are freed before
- * returning; the region is tested AX_FLASH_MEMTEST_CHUNK bytes at a time so
- * the heap usage does not depend on len.
+ * Non-destructive test of [flash_addr, flash_addr + len), one sector at a time:
+ * back up the sector to the heap, erase/write/read/compare a pattern, restore.
+ * The heap usage does not depend on len.
+ *
+ * shortcut: a reset or power loss between the erase and the restore loses that
+ * one sector, test a spare sector if the board must survive it.
  */
 int ax_flash_memtest(struct nor_flash_ctrl_t *flash, u32 flash_addr,
         size_t len)
 {
-    u8 *read_buf;
-    u8 *write_buf;
-    u32 sector_count;
+    u8 *backup, *write_buf, *read_buf;
     size_t off, chunk, i;
-    int ret;
+    int ret, rret, retry;
 
-    if (!len)
+    /* Check the range first: a failure half-way would need a restore */
+    if (!len || !NOR_FLASH_IS_SECTOR_ALIGNED(flash_addr) ||
+        len > flash->flash_size ||
+        flash_addr + round_up(len, NOR_FLASH_SECTOR_SIZE) > flash->flash_size) {
+        printf("memtest: invalid range 0x%08x+0x%zx (sector-aligned, end <= 0x%x)\n",
+                flash_addr, len, flash->flash_size);
         return -EINVAL;
+    }
 
-    write_buf = malloc(AX_FLASH_MEMTEST_CHUNK);
-    read_buf = malloc(AX_FLASH_MEMTEST_CHUNK);
-    if (!write_buf || !read_buf) {
-        printf("memtest: out of memory (2 x 0x%x bytes)\n",
-                AX_FLASH_MEMTEST_CHUNK);
+    backup = malloc(NOR_FLASH_SECTOR_SIZE);
+    write_buf = malloc(NOR_FLASH_SECTOR_SIZE);
+    read_buf = malloc(NOR_FLASH_SECTOR_SIZE);
+    if (!backup || !write_buf || !read_buf) {
+        printf("memtest: out of memory (3 x 0x%x bytes)\n",
+                NOR_FLASH_SECTOR_SIZE);
         ret = -ENOMEM;
         goto out;
     }
@@ -536,54 +581,52 @@ int ax_flash_memtest(struct nor_flash_ctrl_t *flash, u32 flash_addr,
     printf("Flash address : 0x%08x\n", flash_addr);
     printf("Length        : 0x%zx (%zu bytes)\n", len, len);
 
-    /*
-     * Erase flash
-     */
-    sector_count = DIV_ROUND_UP(len, NOR_FLASH_SECTOR_SIZE);
-    printf("Erase flash...\n");
-    ret = ax_flash_erase(flash, flash_addr, sector_count * NOR_FLASH_SECTOR_SIZE);
-    if (ret) {
-        printf("Erase failed: %d\n", ret);
-        goto out;
-    }
-
-    printf("Write/read/compare...\n");
     for (off = 0; off < len; off += chunk) {
-        chunk = min_t(size_t, len - off, AX_FLASH_MEMTEST_CHUNK);
+        u32 addr = flash_addr + off;
+
+        chunk = min_t(size_t, len - off, NOR_FLASH_SECTOR_SIZE);
+
+        /* Read the backup twice: never erase if the reads are not stable */
+        ret = ax_flash_read(flash, addr, backup, NOR_FLASH_SECTOR_SIZE);
+        if (!ret)
+            ret = ax_flash_read(flash, addr, read_buf, NOR_FLASH_SECTOR_SIZE);
+        if (!ret && memcmp(backup, read_buf, NOR_FLASH_SECTOR_SIZE))
+            ret = -EIO;
+        if (ret) {
+            printf("Backup failed at 0x%08x: %d, sector not erased\n",
+                    addr, ret);
+            goto out;
+        }
 
         /* Pattern = low byte of the offset within the test region */
         for (i = 0; i < chunk; i++)
             write_buf[i] = (u8)((off + i) & 0xff);
 
-        ret = ax_flash_write(flash, flash_addr + off, write_buf, chunk);
-        if (ret) {
-            printf("Write failed at 0x%08zx: %d\n", flash_addr + off, ret);
-            goto out;
+        /* An abort here would leave the only copy of the sector in RAM */
+        diag_abort_hold(true);
+        ret = flash_mt_sector(flash, addr, write_buf, read_buf, chunk);
+        for (retry = 0; retry < FLASH_MT_RESTORE_TRIES; retry++) {
+            rret = flash_mt_sector(flash, addr, backup, read_buf,
+                    NOR_FLASH_SECTOR_SIZE);
+            if (!rret)
+                break;
         }
+        diag_abort_hold(false);
 
-        memset(read_buf, 0, chunk);
-        ret = ax_flash_read(flash, flash_addr + off, read_buf, chunk);
-        if (ret) {
-            printf("Read failed at 0x%08zx: %d\n", flash_addr + off, ret);
+        if (rret) {
+            printf("WARNING: flash sector 0x%08x NOT restored (%d)\n", addr, rret);
+            printf("Its data is still in RAM at 0x%p (0x%x bytes), save it before a reset\n",
+                    backup, NOR_FLASH_SECTOR_SIZE);
+            backup = NULL;  /* keep it for the user */
+            ret = rret;
+        }
+        if (ret)
             goto out;
-        }
-
-        for (i = 0; i < chunk; i++) {
-            if (write_buf[i] != read_buf[i]) {
-                printf("MEMTEST FAILED\n");
-                printf("Offset : 0x%zx\n", off + i);
-                printf("Flash  : 0x%08zx\n", flash_addr + off + i);
-                printf("Write  : 0x%02x\n", write_buf[i]);
-                printf("Read   : 0x%02x\n", read_buf[i]);
-                ret = -EIO;
-                goto out;
-            }
-        }
     }
 
-    printf("MEMTEST PASSED\n");
-
 out:
+    printf("MEMTEST %s\n", ret ? "FAILED" : "PASSED, original data restored");
+    free(backup);
     free(read_buf);
     free(write_buf);
     return ret;

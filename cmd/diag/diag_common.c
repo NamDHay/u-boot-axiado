@@ -332,6 +332,7 @@ static struct {
     jmp_buf jb;
     bool registered;
     volatile bool armed;    /* jb is valid, a command is running */
+    volatile bool hold;     /* the command must not be abandoned now */
     ulong start;            /* get_timer() base of the testcase */
     int timeout;            /* ms, 0 = no limit */
 } diag_guard;
@@ -340,7 +341,7 @@ static void diag_guard_func(struct cyclic_info *c)
 {
     int why = DIAG_ABORT_NONE;
 
-    if (!diag_guard.armed)
+    if (!diag_guard.armed || diag_guard.hold)
         return;
 
     if (ctrlc())
@@ -356,6 +357,11 @@ static void diag_guard_func(struct cyclic_info *c)
     /* We leave cyclic_run() without returning: drop its recursion guard */
     gd->flags &= ~GD_FLG_CYCLIC_RUNNING;
     longjmp(diag_guard.jb, why);
+}
+
+void diag_abort_hold(bool hold)
+{
+    diag_guard.hold = hold;
 }
 
 static void diag_guard_start(void)

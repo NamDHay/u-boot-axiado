@@ -309,5 +309,7 @@ U_BOOT_CMD(
         "ax_flash erase <bus> <flash_addr> <len>\n"
         "    - erase flash sectors\n"
         "ax_flash memtest <bus> <flash_addr> <len>\n"
-        "    - write/read/compare test"
+        "    - erase/write/read/compare test, one 4 KiB sector at a time; each\n"
+        "      sector is backed up to RAM and restored. <flash_addr> must be\n"
+        "      sector-aligned. Do not reset the board while it runs"
         );

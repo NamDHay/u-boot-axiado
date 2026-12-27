@@ -7,6 +7,9 @@
 #ifndef __DIAG_H
 #define __DIAG_H
 
+#include <linux/kconfig.h>
+#include <linux/types.h>
+
 /* mk (TARGET_MK) also sets AXIADO_AX3005, so test it first */
 #if defined(CONFIG_TARGET_MK)
 #include "hal/base/mK/ax3000_base_adrs.h"
@@ -52,6 +55,16 @@ void diag_run_end(void);
 int diag_status(void);
 int diag_clear(void);
 int diag_log(char *fmt, ...);
+
+/*
+ * Hold off the Ctrl+C/timeout abort of 'ax_diag run' while the running command
+ * must not be abandoned. The abort fires at the first wait after the release.
+ */
+#if IS_ENABLED(CONFIG_CMD_AX_DIAG_ABORT)
+void diag_abort_hold(bool hold);
+#else
+static inline void diag_abort_hold(bool hold) {}
+#endif
 
 struct testcase {
     const char *cmd;    /* one or more commands separated by ';' */

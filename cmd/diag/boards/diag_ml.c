@@ -226,8 +226,8 @@ struct diag_test diag_list[] = {
         "spi diagnostic test",
         .test = {
 #ifdef CONFIG_CMD_AX_FLASH
-            { "ax_flash init 0 0; ax_flash memtest 0 0 0x1000", 2000, 0 },
-            { "ax_flash init 0 1; ax_flash memtest 0 0 0x1000", 2000, 0 },
+            { "ax_flash init 0 0; ax_flash memtest 0 0 0x1000", 5000, 0 },
+            { "ax_flash init 0 1; ax_flash memtest 0 0 0x1000", 5000, 0 },
 #endif
         }
     },
