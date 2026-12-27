@@ -19,8 +19,9 @@
 #define AX_MMC_WRITE_ADDR	AX3000_MEM_BASE_ADRS_DDR_LO + 0x20000000
 
 #define AX_MMC_BLOCK_SIZE	512
-/* memtest buffer size in blocks (x2 buffers from the malloc heap) */
+/* memtest buffer size in blocks (x3 buffers from the malloc heap) */
 #define AX_MMC_MEMTEST_CHUNK_BLKS	16
+#define AX_MMC_RESTORE_TRIES		3
 
 #define AX_MMC_PATTERN_1	0xAAAAAAAA
 #define AX_MMC_PATTERN_2	0x55555555
@@ -217,11 +218,48 @@ static int do_ax_mmc_erase(struct cmd_tbl *cmdtp, int flag,
     return CMD_RET_SUCCESS;
 }
 
+/* Write @n blocks, read them back into @read_buf and compare */
+static int ax_mmc_write_verify(u32 start, u32 n, u32 block_size,
+        const u32 *data, u32 *read_buf)
+{
+    u32 wpb = block_size / sizeof(u32);
+    u32 i;
+    int ret;
+
+    ret = ax_emmc_write(start, n, data);
+    if (ret) {
+        printf("Memtest write failed at block %u: %d\n", start, ret);
+        return ret;
+    }
+
+    memset(read_buf, 0, n * block_size);
+    ret = ax_emmc_read(start, n, read_buf);
+    if (ret) {
+        printf("Memtest read failed at block %u: %d\n", start, ret);
+        return ret;
+    }
+
+    for (i = 0; i < n * wpb; i++) {
+        if (read_buf[i] != data[i]) {
+            printf("Memtest failed at block %u word %u\n",
+                    start + i / wpb, i % wpb);
+            printf("Expected: 0x%08x\n", data[i]);
+            printf("Actual:   0x%08x\n", read_buf[i]);
+            return -EIO;
+        }
+    }
+
+    return 0;
+}
+
 /*
- * Write/read/compare test. The buffers come from the malloc heap
- * (cache-line aligned for SDMA/ADMA) and are freed before returning; the
- * range is tested AX_MMC_MEMTEST_CHUNK_BLKS blocks at a time so the heap
- * usage does not depend on block_count.
+ * Non-destructive test, AX_MMC_MEMTEST_CHUNK_BLKS blocks at a time: back up the
+ * chunk to the heap, write/read/compare a pattern, restore. The buffers are
+ * cache-line aligned for SDMA/ADMA, and the heap usage does not depend on
+ * block_count. Never use ax_emmc_erase() here: it erases the whole device.
+ *
+ * shortcut: a reset or power loss before the restore loses that one chunk, test
+ * a spare area if the board must survive it.
  */
 static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
         int argc, char *const argv[])
@@ -229,12 +267,13 @@ static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
     u32 start;
     u32 blkcnt;
     u32 block_size;
-    u32 done, n, words, i;
+    u32 done, n, blk, i;
     size_t buf_size;
+    u32 *backup;
     u32 *write_buf;
     u32 *read_buf;
     int ret = CMD_RET_FAILURE;
-    int err;
+    int err, rerr, retry;
 
     if (argc != 3)
         return CMD_RET_USAGE;
@@ -250,15 +289,17 @@ static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
         block_size = AX_MMC_BLOCK_SIZE;
 
     buf_size = (size_t)AX_MMC_MEMTEST_CHUNK_BLKS * block_size;
+    backup = memalign(ARCH_DMA_MINALIGN, buf_size);
     write_buf = memalign(ARCH_DMA_MINALIGN, buf_size);
     read_buf = memalign(ARCH_DMA_MINALIGN, buf_size);
-    if (!write_buf || !read_buf) {
-        printf("Memtest: out of memory (2 x %zu bytes)\n", buf_size);
+    if (!backup || !write_buf || !read_buf) {
+        printf("Memtest: out of memory (3 x %zu bytes)\n", buf_size);
         goto out;
     }
 
     /* The controller is set up for 32-bit (S)DMA addresses */
-    if (upper_32_bits((uintptr_t)write_buf + buf_size) ||
+    if (upper_32_bits((uintptr_t)backup + buf_size) ||
+        upper_32_bits((uintptr_t)write_buf + buf_size) ||
         upper_32_bits((uintptr_t)read_buf + buf_size)) {
         printf("Memtest: heap buffer above 4 GiB, not DMA-able\n");
         goto out;
@@ -274,40 +315,48 @@ static int do_ax_mmc_memtest(struct cmd_tbl *cmdtp, int flag,
 
     for (done = 0; done < blkcnt; done += n) {
         n = min_t(u32, blkcnt - done, AX_MMC_MEMTEST_CHUNK_BLKS);
-        words = n * block_size / sizeof(u32);
+        blk = start + done;
 
-        err = ax_emmc_write(start + done, n, write_buf);
+        /* Read the backup twice: never write if the reads are not stable */
+        err = ax_emmc_read(blk, n, backup);
+        if (!err)
+            err = ax_emmc_read(blk, n, read_buf);
+        if (!err && memcmp(backup, read_buf, n * block_size))
+            err = -EIO;
         if (err) {
-            printf("Memtest write failed at block %u: %d\n",
-                    start + done, err);
+            printf("Memtest backup failed at block %u: %d, nothing written there\n",
+                    blk, err);
             goto out;
         }
 
-        memset(read_buf, 0, n * block_size);
-        err = ax_emmc_read(start + done, n, read_buf);
-        if (err) {
-            printf("Memtest read failed at block %u: %d\n",
-                    start + done, err);
+        /* An abort here would leave the only copy of the chunk in RAM */
+        diag_abort_hold(true);
+        err = ax_mmc_write_verify(blk, n, block_size, write_buf, read_buf);
+        for (retry = 0; retry < AX_MMC_RESTORE_TRIES; retry++) {
+            rerr = ax_mmc_write_verify(blk, n, block_size, backup, read_buf);
+            if (!rerr)
+                break;
+        }
+        diag_abort_hold(false);
+
+        if (rerr) {
+            printf("WARNING: eMMC blocks 0x%x-0x%x NOT restored (%d), do not reset the board\n",
+                    blk, blk + n - 1, rerr);
+            printf("Their data is still in RAM. Run 'ax_mmc init', then:\n");
+            printf("  cp.b %lx %lx %x; ax_mmc write %x %x\n", (ulong)backup,
+                    (ulong)(AX_MMC_WRITE_ADDR), n * block_size, blk, n);
+            backup = NULL;  /* keep it for the user */
             goto out;
         }
-
-        for (i = 0; i < words; i++) {
-            if (read_buf[i] != AX_MMC_PATTERN_1) {
-                u32 wpb = block_size / sizeof(u32);
-
-                printf("Memtest failed at block %u word %u\n",
-                        start + done + i / wpb, i % wpb);
-                printf("Expected: 0x%08x\n", AX_MMC_PATTERN_1);
-                printf("Actual:   0x%08x\n", read_buf[i]);
-                goto out;
-            }
-        }
+        if (err)
+            goto out;
     }
 
-    printf("eMMC memtest passed\n");
+    printf("eMMC memtest passed, original data restored\n");
     ret = CMD_RET_SUCCESS;
 
 out:
+    free(backup);
     free(read_buf);
     free(write_buf);
     return ret;
@@ -362,7 +411,8 @@ U_BOOT_LONGHELP(ax_mmc,
         "erase <start_block> <block_count>\n"
         "    - erase eMMC block\n"
         "memtest <start_block> <block_count>\n"
-        "    - write/read/compare test\n"
+        "    - write/read/compare test, 16 blocks at a time; each chunk is\n"
+        "      backed up to RAM and restored. Do not reset the board while it runs\n"
         "info\n"
         "    - show eMMC information"
 );
